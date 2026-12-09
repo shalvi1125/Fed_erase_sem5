@@ -1,0 +1,35 @@
+# Unlearning demo (CPU: ~10 min). Non-IID: hospital_c holds 70% of classes 3, 7 and 8
+# (lymphocytes, cancer-associated stroma, colorectal adenocarcinoma epithelium) and 5%
+# of every other class ("distinct_c" preset); it joins at round 3. Canaries are ON:
+# 5% of hospital_c's TRAIN samples get a 4x4 trigger and label 0 (adipose), an
+# evaluation technique that makes forgetting measurable. Run with run_baselines.
+schema_version: 3
+kind: fedavg
+name: pathmnist-unlearning-demo
+description: >-
+  PathMNIST FedAvg over 3 simulated hospitals (distinct_c preset, hospital_c joins at
+  round 3, canaries on hospital_c) with retrain / subtraction / rollback unlearning.
+seed: 42
+dataset:
+  name: pathmnist
+  max_train_samples: 20000
+  augment: true
+model:
+  width: 16
+  dropout: 0.2
+training:
+  epochs: 1                  # local epochs per round
+  batch_size: 128
+  learning_rate: 1.0e-3
+  optimizer: adam
+federation:
+  num_clients: 3             # hospital_a, hospital_b, hospital_c
+  rounds: 8
+  partition: preset
+  preset: distinct_c
+  join_rounds:
+    hospital_c: 3
+unlearning:
+  target_client: hospital_c
+  canary_fraction: 0.05
+  canary_label: 0            # adipose

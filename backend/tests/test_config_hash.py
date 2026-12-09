@@ -37,7 +37,7 @@ federation:
   rounds: 10
   num_clients: 5
 dataset: {name: bloodmnist, image_size: 28}
-schema_version: 2
+schema_version: 3
 kind: fedavg
 description: "test fixture"
 seed: 1234
@@ -47,11 +47,12 @@ name: bloodmnist-fedavg-iid
 GOLDEN_CANONICAL_JSON = (
     '{"dataset":{"augment":true,"image_size":28,"max_train_samples":null,"name":"bloodmnist"},'
     '"description":"test fixture",'
-    '"federation":{"num_clients":5,"partition":"iid","rounds":10},"kind":"fedavg",'
+    '"federation":{"dirichlet_alpha":null,"join_rounds":{},"num_clients":5,"partition":"iid",'
+    '"preset":null,"rounds":10},"kind":"fedavg",'
     '"model":{"dropout":0.2,"name":"small_cnn","width":16},"name":"bloodmnist-fedavg-iid",'
-    '"runtime":{"device":"auto","eval_batch_size":1024},"schema_version":2,"seed":1234,'
+    '"runtime":{"device":"auto","eval_batch_size":1024},"schema_version":3,"seed":1234,'
     '"training":{"batch_size":64,"epochs":1,"learning_rate":0.001,"momentum":0.9,'
-    '"optimizer":"adam","weight_decay":0.0}}'
+    '"optimizer":"adam","weight_decay":0.0},"unlearning":null}'
 )
 # If this changes, every recorded experiment's config hash changes with it:
 # bump ExperimentConfig.schema_version and update the value deliberately.

@@ -7,20 +7,26 @@ rounds: every round starts from the global weights with a fresh optimizer, and
 each client's randomness (shuffling, augmentation, dropout) comes from a seed
 derived from ``(seed, client_id, round)``. A client's update is therefore a
 deterministic function of the global weights, its own data and that seed, which
-is what lets later phases replay or drop a single client's contribution.
+is what lets the unlearning baselines replay or drop a single client.
 
-Contribution tracking hook: pass ``tracker`` to :func:`run_fedavg`. It is called
-once per client per round with the full :class:`ClientUpdate` (weights, delta to
-the round's global model, sample count, metrics) *before* aggregation.
+Clients may join late (``FedAvgSetup.join_rounds``). Normalisation constants are
+fixed when the federation starts, from the *founding* clients (join round 1), so
+a late joiner never influences preprocessing.
+
+Contribution tracking hook: pass ``tracker`` (an :class:`UpdateTracker`) to
+:func:`run_fedavg`. ``on_client_update`` receives every :class:`ClientUpdate`
+before aggregation; ``on_round_end`` then receives a :class:`RoundSummary` with
+the aggregation weights, the global weights before and after, and the
+checkpoints, which only exist once the round has been aggregated.
 """
 
 import copy
 import math
 import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import torch
 from torch import Tensor, nn
@@ -35,11 +41,14 @@ from federase.ml.training.trainer import train_epochs
 
 __all__ = [
     "ClientUpdate",
+    "FedAvgSetup",
     "RoundResult",
+    "RoundSummary",
     "SimulatedClient",
     "StateDict",
     "UpdateTracker",
     "fedavg_aggregate",
+    "founding_normalization",
     "run_fedavg",
     "update_l2_norm",
 ]
@@ -80,16 +89,39 @@ class ClientUpdate:
         }
 
 
-UpdateTracker = Callable[[ClientUpdate], None]
-"""Receives every client update before aggregation (contribution tracking, Phase 2)."""
+@dataclass(frozen=True)
+class RoundSummary:
+    """What the server knows once round ``round_index`` is aggregated.
+
+    ``weights[c] = n_c / sum(n)`` over this round's participants, exactly as used
+    by :func:`fedavg_aggregate`; ``global_before``/``global_after`` are the global
+    weights the clients received and the aggregate (detached CPU tensors).
+    """
+
+    round_index: int
+    weights: dict[str, float]
+    global_before: StateDict
+    global_after: StateDict
+    checkpoint_before: CheckpointInfo | None
+    checkpoint_after: CheckpointInfo | None
+
+
+class UpdateTracker(Protocol):
+    """Contribution-tracking hook (implemented by ``federase.ml.contribution.tracker``)."""
+
+    def on_client_update(self, update: ClientUpdate) -> None:
+        """Receive one client's update, before aggregation."""
+
+    def on_round_end(self, summary: RoundSummary) -> None:
+        """Receive the aggregation result of the round whose updates were just reported."""
 
 
 @dataclass(frozen=True)
 class RoundResult:
-    """Global model metrics after one round, plus each client's metrics."""
+    """Global model metrics after one round, plus each participant's metrics."""
 
     round_index: int
-    val: EvalResult
+    val: EvalResult | None
     clients: tuple[dict[str, Any], ...]
     seconds: float
     checkpoint: CheckpointInfo | None
@@ -104,7 +136,7 @@ class RoundResult:
             checkpoint = {"path": path.as_posix(), "weights_sha256": self.checkpoint.weights_sha256}
         return {
             "round": self.round_index,
-            "val": self.val.to_dict(),
+            "val": None if self.val is None else self.val.to_dict(),
             "seconds": self.seconds,
             "clients": list(self.clients),
             "checkpoint": checkpoint,
@@ -226,62 +258,135 @@ class SimulatedClient:
         )
 
 
+def founding_normalization(
+    clients: Sequence[SimulatedClient], join_rounds: Mapping[str, int]
+) -> Normalization:
+    """Normalisation from the summed moments of the clients that join at round 1."""
+    founders = [c for c in clients if join_rounds.get(c.client_id, 1) == 1]
+    if not founders:
+        raise ValueError("no founding client (join round 1) to compute normalisation from")
+    return ChannelMoments.combine(c.channel_moments() for c in founders).normalization()
+
+
+@dataclass(frozen=True)
+class FedAvgSetup:
+    """Everything that defines a FedAvg run apart from the starting weights."""
+
+    clients: tuple[SimulatedClient, ...]
+    rounds: int
+    training: TrainingConfig
+    normalization: Normalization
+    device: torch.device
+    augment: bool
+    seed: int
+    val: Split
+    num_classes: int
+    eval_batch_size: int = 1024
+    join_rounds: Mapping[str, int] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Check client ids and join rounds."""
+        ids = [client.client_id for client in self.clients]
+        if not ids or len(set(ids)) != len(ids):
+            raise ValueError("need at least one client, with unique ids")
+        if set(self.join_rounds) - set(ids):
+            raise ValueError("join_rounds names a client that is not in the federation")
+
+    def join_round(self, client_id: str) -> int:
+        """First round ``client_id`` trains in (default 1)."""
+        return self.join_rounds.get(client_id, 1)
+
+    def participants(self, round_index: int) -> tuple[SimulatedClient, ...]:
+        """Clients that train in ``round_index``, in setup order."""
+        return tuple(c for c in self.clients if self.join_round(c.client_id) <= round_index)
+
+    def without(self, client_id: str, *, renormalize: bool) -> "FedAvgSetup":
+        """The same federation minus ``client_id`` (whose data is then never accessed).
+
+        Args:
+            client_id: Client to drop.
+            renormalize: Recompute normalisation from the remaining founding clients
+                (a true from-scratch retrain); otherwise keep the current constants.
+        """
+        remaining = tuple(c for c in self.clients if c.client_id != client_id)
+        if len(remaining) == len(self.clients):
+            raise ValueError(f"{client_id} is not in the federation")
+        join_rounds = {k: v for k, v in self.join_rounds.items() if k != client_id}
+        normalization = (
+            founding_normalization(remaining, join_rounds) if renormalize else self.normalization
+        )
+        return replace(
+            self, clients=remaining, join_rounds=join_rounds, normalization=normalization
+        )
+
+
 def run_fedavg(
     model: nn.Module,
-    clients: Sequence[SimulatedClient],
+    setup: FedAvgSetup,
     *,
-    rounds: int,
-    training: TrainingConfig,
-    normalization: Normalization,
-    device: torch.device,
-    augment: bool,
-    seed: int,
-    val: Split,
-    num_classes: int,
-    eval_batch_size: int = 1024,
+    start_round: int = 1,
+    validate: bool = True,
     checkpoint_dir: Path | None = None,
     checkpoint_metadata: Mapping[str, Any] | None = None,
     tracker: UpdateTracker | None = None,
 ) -> list[RoundResult]:
-    """Run ``rounds`` of FedAvg in place on ``model`` (the global model).
+    """Run FedAvg rounds ``start_round..setup.rounds`` in place on ``model`` (the global model).
 
-    Each round: every client trains from the current global weights; each update
-    goes to ``tracker`` (if given); the server averages the client weights by
-    sample count; the new global model is evaluated on ``val`` and, if
-    ``checkpoint_dir`` is set, checkpointed as ``round_NNN``.
+    Each round: every participating client trains from the current global
+    weights; each update goes to ``tracker.on_client_update``; the server
+    averages the client weights by sample count; the new global model is
+    (optionally) validated and checkpointed as ``round_NNN``; then
+    ``tracker.on_round_end`` receives the round summary. With ``checkpoint_dir``,
+    the starting weights are also saved, as ``round_{start_round - 1}``.
     """
-    ids = [client.client_id for client in clients]
-    if len(set(ids)) != len(ids):
-        raise ValueError("client ids must be unique")
-    model.to(device)
+    if not 1 <= start_round <= setup.rounds:
+        raise ValueError(f"start_round must be in [1, {setup.rounds}]")
+    model.to(setup.device)
+    meta = dict(checkpoint_metadata or {})
+    previous: CheckpointInfo | None = None
+    if checkpoint_dir is not None:
+        previous = save_checkpoint(
+            checkpoint_dir,
+            f"round_{start_round - 1:03d}",
+            model.state_dict(),
+            {**meta, "round": start_round - 1, "clients": []},
+        )
     results: list[RoundResult] = []
-    for round_index in range(1, rounds + 1):
+    for round_index in range(start_round, setup.rounds + 1):
         started = time.perf_counter()
+        participants = setup.participants(round_index)
+        if not participants:
+            raise ValueError(f"no client participates in round {round_index}")
+        global_before = _cpu_state(model)
         updates: list[ClientUpdate] = []
-        for client in clients:
+        for client in participants:
             update = client.fit(
                 model,
                 round_index=round_index,
-                training=training,
-                normalization=normalization,
-                device=device,
-                augment=augment,
-                seed=seed,
+                training=setup.training,
+                normalization=setup.normalization,
+                device=setup.device,
+                augment=setup.augment,
+                seed=setup.seed,
             )
             if tracker is not None:
-                tracker(update)  # <- contribution-tracking hook (Phase 2)
+                tracker.on_client_update(update)  # <- contribution-tracking hook
             updates.append(update)
-        model.load_state_dict(
-            fedavg_aggregate([u.weights for u in updates], [u.num_samples for u in updates])
+        counts = [u.num_samples for u in updates]
+        model.load_state_dict(fedavg_aggregate([u.weights for u in updates], counts))
+        val_result = (
+            evaluate(
+                model,
+                setup.val,
+                num_classes=setup.num_classes,
+                normalization=setup.normalization,
+                device=setup.device,
+                batch_size=setup.eval_batch_size,
+            )
+            if validate
+            else None
         )
-        val_result = evaluate(
-            model,
-            val,
-            num_classes=num_classes,
-            normalization=normalization,
-            device=device,
-            batch_size=eval_batch_size,
-        )
+        ids = [u.client_id for u in updates]
         checkpoint = None
         if checkpoint_dir is not None:
             checkpoint = save_checkpoint(
@@ -289,12 +394,25 @@ def run_fedavg(
                 f"round_{round_index:03d}",
                 model.state_dict(),
                 {
-                    **(checkpoint_metadata or {}),
+                    **meta,
                     "round": round_index,
                     "clients": ids,
-                    "val_accuracy": val_result.accuracy,
+                    "val_accuracy": None if val_result is None else val_result.accuracy,
                 },
             )
+        if tracker is not None:
+            total = float(sum(counts))
+            tracker.on_round_end(
+                RoundSummary(
+                    round_index=round_index,
+                    weights={u.client_id: u.num_samples / total for u in updates},
+                    global_before=global_before,
+                    global_after=_cpu_state(model),
+                    checkpoint_before=previous,
+                    checkpoint_after=checkpoint,
+                )
+            )
+        previous = checkpoint
         result = RoundResult(
             round_index=round_index,
             val=val_result,
@@ -306,9 +424,9 @@ def run_fedavg(
         _log.info(
             "fedavg.round",
             round=round_index,
-            rounds=rounds,
-            val_accuracy=round(val_result.accuracy, 4),
-            val_loss=round(val_result.loss, 4),
+            rounds=setup.rounds,
+            clients=ids,
+            val_accuracy=None if val_result is None else round(val_result.accuracy, 4),
             seconds=round(result.seconds, 2),
             update_l2_norms={u.client_id: round(u.update_l2_norm, 4) for u in updates},
         )

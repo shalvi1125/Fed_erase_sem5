@@ -1,18 +1,17 @@
-"""FedAvg: weighting on hand-computed values, the tracker hook, determinism, client isolation."""
+"""FedAvg: weighting on hand-computed values, the tracker hook, join rounds, determinism,
+client isolation."""
 
 from pathlib import Path
 
-import numpy as np
 import pytest
 import torch
-from ml_helpers import CPU, NORMALIZATION, TRAINING, states_equal, synthetic_split, tiny_model
+from ml_helpers import ALL, make_setup, states_equal, tiny_model
 
-from federase.ml.datasets.partitioning import iid_partition
 from federase.ml.federated.fedavg import (
     ClientUpdate,
+    FedAvgSetup,
     RoundResult,
-    SimulatedClient,
-    UpdateTracker,
+    RoundSummary,
     fedavg_aggregate,
     run_fedavg,
 )
@@ -52,65 +51,71 @@ def test_fedavg_rejects_inconsistent_input(
         fedavg_aggregate(states, counts)
 
 
-def make_clients(
-    client_ids: tuple[str, ...] = ("hospital_a", "hospital_b", "hospital_c"),
-) -> list[SimulatedClient]:
-    split = synthetic_split(90)
-    parts = iid_partition(np.arange(90), 3, seed=0)
-    return [SimulatedClient(cid, split.subset(parts[cid])) for cid in client_ids]
+class Recorder:
+    """An UpdateTracker that keeps everything it is given."""
+
+    def __init__(self) -> None:
+        self.updates: list[ClientUpdate] = []
+        self.summaries: list[RoundSummary] = []
+
+    def on_client_update(self, update: ClientUpdate) -> None:
+        self.updates.append(update)
+
+    def on_round_end(self, summary: RoundSummary) -> None:
+        self.summaries.append(summary)
 
 
 def simulate(
-    clients: list[SimulatedClient],
-    rounds: int,
-    *,
-    tracker: UpdateTracker | None = None,
-    checkpoint_dir: Path | None = None,
+    setup: FedAvgSetup, *, tracker: Recorder | None = None, checkpoint_dir: Path | None = None
 ) -> tuple[torch.nn.Module, list[RoundResult]]:
     model = tiny_model()
-    results = run_fedavg(
-        model,
-        clients,
-        rounds=rounds,
-        training=TRAINING,
-        normalization=NORMALIZATION,
-        device=CPU,
-        augment=True,
-        seed=5,
-        val=synthetic_split(30, seed=1),
-        num_classes=3,
-        checkpoint_dir=checkpoint_dir,
-        tracker=tracker,
-    )
-    return model, results
+    return model, run_fedavg(model, setup, tracker=tracker, checkpoint_dir=checkpoint_dir)
 
 
 def test_run_is_deterministic_and_tracker_sees_every_update(tmp_path: Path) -> None:
-    seen: list[ClientUpdate] = []
-    model, results = simulate(make_clients(), 2, tracker=seen.append, checkpoint_dir=tmp_path)
-    again, _ = simulate(make_clients(), 2)
+    recorder = Recorder()
+    model, results = simulate(make_setup(), tracker=recorder, checkpoint_dir=tmp_path)
+    again, _ = simulate(make_setup())
 
     assert states_equal(model.state_dict(), again.state_dict())
-    assert [(u.round_index, u.client_id) for u in seen] == [
-        (r, c) for r in (1, 2) for c in ("hospital_a", "hospital_b", "hospital_c")
+    assert [(u.round_index, u.client_id) for u in recorder.updates] == [
+        (r, c) for r in (1, 2) for c in ALL
     ]
-    assert [u.num_samples for u in seen[:3]] == [30, 30, 30]
+    assert [u.num_samples for u in recorder.updates[:3]] == [30, 30, 30]
     # The global model is exactly the sample-weighted mean of the tracked round-2 weights.
-    last = seen[3:]
+    last = recorder.updates[3:]
     expected = fedavg_aggregate([u.weights for u in last], [u.num_samples for u in last])
     assert states_equal(model.state_dict(), expected)
-    # Per-round global checkpoints verify and match the model.
+    # The round-end summary carries the weights and both global states and checkpoints.
+    summary = recorder.summaries[-1]
+    assert summary.weights == pytest.approx(dict.fromkeys(ALL, 1 / 3))
+    assert states_equal(summary.global_after, expected)
+    assert summary.checkpoint_before is not None
+    assert summary.checkpoint_after is not None
+    assert summary.checkpoint_before.metadata_path.name == "round_001.json"
+    # Initial and per-round global checkpoints verify and match the model.
     assert [r.round_index for r in results] == [1, 2]
+    assert states_equal(
+        load_checkpoint(tmp_path / "round_000.json").state_dict, tiny_model().state_dict()
+    )
     assert states_equal(load_checkpoint(tmp_path / "round_002.json").state_dict, expected)
+
+
+def test_late_joiner_trains_only_from_its_join_round() -> None:
+    recorder = Recorder()
+    simulate(make_setup(rounds=3, join_rounds={"hospital_c": 3}), tracker=recorder)
+
+    by_round = {r: [u.client_id for u in recorder.updates if u.round_index == r] for r in (1, 2, 3)}
+    assert by_round == {1: list(ALL[:2]), 2: list(ALL[:2]), 3: list(ALL)}
+    assert recorder.summaries[0].weights == {"hospital_a": 0.5, "hospital_b": 0.5}
 
 
 def test_client_update_depends_only_on_its_own_data() -> None:
     """hospital_a's round-1 update is identical whether or not other hospitals take part."""
-    first: list[ClientUpdate] = []
-    simulate(make_clients(), 1, tracker=first.append)
-    alone: list[ClientUpdate] = []
-    simulate(make_clients(("hospital_a",)), 1, tracker=alone.append)
+    first, alone = Recorder(), Recorder()
+    simulate(make_setup(rounds=1), tracker=first)
+    simulate(make_setup(("hospital_a",), rounds=1), tracker=alone)
 
-    assert first[0].client_id == alone[0].client_id == "hospital_a"
-    assert states_equal(first[0].weights, alone[0].weights)
-    assert first[0].update_l2_norm == alone[0].update_l2_norm > 0
+    assert first.updates[0].client_id == alone.updates[0].client_id == "hospital_a"
+    assert states_equal(first.updates[0].weights, alone.updates[0].weights)
+    assert first.updates[0].update_l2_norm == alone.updates[0].update_l2_norm > 0

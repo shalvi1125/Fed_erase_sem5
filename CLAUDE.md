@@ -73,7 +73,7 @@ Run API (from `backend/`): `uvicorn federase.api.main:app`, then GET /health.
 Containerised backend: `docker compose --profile app up -d --build` (in `infra/`).
 Experiments (from `backend/`): `python -m federase.ml.scripts.run_baseline --config
 ../experiments/configs/pathmnist_centralized_quick.yaml` (and `run_fedavg` with a
-`kind: fedavg` config). First run downloads PathMNIST (196 MB) to `data/medmnist/`.
+`kind: fedavg` config; `run_baselines` with `pathmnist_unlearning_demo.yaml`). First run downloads PathMNIST (196 MB) to `data/medmnist/`.
 Integration tests skip when services are down; `FEDERASE_REQUIRE_SERVICES=1` makes
 them fail instead (CI sets it). Windows: if pip hits WinError 206 (MAX_PATH), the
 repo path is too deep for PyTorch; use a short path or enable long paths.
@@ -85,9 +85,18 @@ repo path is too deep for PyTorch; use a short path or enable long paths.
 - App factory / ASGI entry: `federase/api/app.py` / `federase/api/main.py`
 - Run orchestration + results.json: `federase/ml/experiment.py`; git/env provenance:
   `federase/core/provenance.py`; CLI scripts: `federase/ml/scripts/`
-- FedAvg simulation + contribution-tracker hook (`run_fedavg(tracker=...)`, called with
-  each `ClientUpdate` before aggregation): `federase/ml/federated/fedavg.py`
-- Checkpoints (weights + metadata JSON, SHA-256 verified before unpickling):
+- FedAvg simulation (`FedAvgSetup`: clients, join rounds, `without(client)`) +
+  `UpdateTracker` hook (`on_client_update` before aggregation, `on_round_end` with
+  weights/global before+after/checkpoints): `federase/ml/federated/fedavg.py`
+- Partitioners (iid, dirichlet, presets): `ml/datasets/partitioning.py`; canary rule:
+  `ml/datasets/canary.py`
+- Contribution tracker + `ContributionRepository` (file-backed now, DB later):
+  `ml/contribution/tracker.py`; theory: `docs/influence.md`
+- Unlearning baselines / metrics / end-to-end comparison: `ml/unlearning/{baselines,
+  metrics,runner}.py`; shared run plumbing (`recorded_run`, `build_federation`):
+  `ml/experiment.py`
+- Checkpoints (format v2: weights + metadata JSON, file SHA-256 verified before
+  unpickling, plus `state_sha256` content hash of the tensors; v1 still loads):
   `federase/ml/training/checkpoint.py`. Offline tools use `CoreSettings`
   (`load_core_settings()`), which needs no DB/Redis secrets.
 - `.env.example` must list every Settings variable with a comment above it
@@ -106,6 +115,9 @@ repo path is too deep for PyTorch; use a short path or enable long paths.
   not `hash()`). A FedAvg client's update depends only on the global weights, its own
   data and `derive_seed(seed, "fedavg", client_id, round)` (tested), so one client's
   contribution can be replayed or dropped. Clients are stateless between rounds.
+- Normalisation is fixed at federation start from the founding clients (join round
+  1); late joiners never influence it. Unlearning baselines return NEW models and
+  only read original artefacts (tested).
 - Clients never pool raw data: normalisation comes from summed per-client
   `ChannelMoments`. Partitions are recorded as official train-split indices (hashes
   and histograms only in `partition.json`).
@@ -122,3 +134,8 @@ repo path is too deep for PyTorch; use a short path or enable long paths.
   flips), GroupNorm CNN, trainer/evaluator, hashed checkpoints, seeded IID
   partitioner (hospital_a/b/c), plain-PyTorch FedAvg with tracker hook, run scripts
   writing results.json. Quick configs run in minutes on CPU.
+- Prompt 2 (measurable target + baselines): config schema v3 (dirichlet/preset
+  partitions, `join_rounds`, `unlearning` section with canaries), canary rule,
+  `FedAvgSetup` + round-end tracker hook, checkpoint format v2, contribution
+  tracker (weighted float32 deltas + SHA-256 + metadata), retrain / subtraction /
+  rollback baselines with measured cost, unlearning metrics, `run_baselines`.

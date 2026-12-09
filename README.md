@@ -22,6 +22,7 @@ fails, and records every step in a tamper-evident audit log.
 |---|---|---|
 | 0 | Monorepo foundation: config, logging, infra, CI, `GET /health` | done |
 | 1 | PathMNIST centralized baseline and simulated 3-hospital FedAvg (plain PyTorch) | done |
+| 2 | Non-IID partitions, late joiners, canaries, contribution tracking, unlearning baselines | done |
 
 Each later phase is built and verified before the next one starts.
 
@@ -129,7 +130,7 @@ docker compose --profile app up -d --build
   not change with formatting, key order or explicitly written defaults.
 
   ```yaml
-  schema_version: 2
+  schema_version: 3
   kind: fedavg              # fedavg | centralized (centralized has no federation section)
   name: pathmnist-fedavg-quick
   seed: 42
@@ -146,7 +147,12 @@ docker compose --profile app up -d --build
   federation:
     num_clients: 3          # hospital_a, hospital_b, hospital_c
     rounds: 5
-    partition: iid
+    partition: iid          # iid | dirichlet (+ dirichlet_alpha) | preset (+ preset)
+    join_rounds: {}         # e.g. {hospital_c: 3}; default round 1
+  unlearning:               # optional; used by run_baselines
+    target_client: hospital_c
+    canary_fraction: 0.05   # optional evaluation technique (see docs/influence.md)
+    canary_label: 0
   runtime: {device: auto}   # auto = CUDA if available, else CPU
   ```
 
@@ -158,12 +164,15 @@ docker compose --profile app up -d --build
 The dataset is PathMNIST (9 tissue classes, 28x28 RGB, official
 train/val/test splits) from the `medmnist` package. On first use it is
 downloaded (196 MB, MD5-checked) into `data/medmnist/`, which git ignores.
-The "hospitals" are seeded IID partitions of its training split.
+The "hospitals" are seeded partitions of its training split: IID, Dirichlet
+label skew (`dirichlet_alpha`), or the `distinct_c` preset, where hospital_c
+holds 70% of classes 3, 7 and 8 and 5% of every other class.
 
 ```powershell
 cd backend
 python -m federase.ml.scripts.run_baseline --config ../experiments/configs/pathmnist_centralized_quick.yaml
 python -m federase.ml.scripts.run_fedavg   --config ../experiments/configs/pathmnist_fedavg_quick.yaml
+python -m federase.ml.scripts.run_baselines --config ../experiments/configs/pathmnist_unlearning_demo.yaml
 ```
 
 Each run writes `experiments/results/<UTC time>_<name>/results.json`. It records
@@ -177,6 +186,21 @@ SHA-256, and loading refuses a checkpoint whose hash does not match. The
 `*_quick` configs run in a few minutes on a laptop CPU. The `*_full` configs
 use all 89,996 training images. Each centralized/FedAvg pair shares a seed,
 initial weights, model, optimiser and number of passes over the data.
+
+`run_baselines` trains the federation while storing every hospital's weighted
+update per round (float32 tensor + SHA-256 + metadata). It checks that
+`w_0 + sum(deltas)` reproduces the final model. It then unlearns
+`unlearning.target_client` three ways, each producing a new model:
+- full retrain without it
+- naive subtraction of its stored deltas
+- rollback to the last checkpoint before it joined, then continuing without it
+
+It prints and saves a table with test accuracy and loss, the forgetting gap on
+the target's samples, the canary success rate, the L2 distance to the retrained
+reference, and the measured cost (wall time, rounds, bytes communicated,
+storage). [`docs/influence.md`](docs/influence.md) has the formulas and explains
+why subtraction is only approximate. Canaries are synthetic and planted only to
+make forgetting measurable. Results flag them as an evaluation technique.
 
 ## Logging
 

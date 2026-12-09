@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import string
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
@@ -50,10 +51,12 @@ __all__ = [
     "RuntimeConfig",
     "Settings",
     "TrainingConfig",
+    "UnlearningConfig",
     "canonical_json",
     "config_hash",
     "discover_project_root",
     "get_settings",
+    "hospital_ids",
     "load_core_settings",
     "load_experiment_config",
     "load_settings",
@@ -296,12 +299,51 @@ class ModelConfig(_StrictModel):
     dropout: float = Field(default=0.2, ge=0, lt=1)
 
 
+def hospital_ids(num_clients: int) -> tuple[str, ...]:
+    """Client ids of a federation: ``hospital_a``, ``hospital_b``, ... (at most 26)."""
+    if not 1 <= num_clients <= len(string.ascii_lowercase):
+        raise ValueError(f"num_clients must be in [1, 26], got {num_clients}")
+    return tuple(f"hospital_{letter}" for letter in string.ascii_lowercase[:num_clients])
+
+
 class FederationConfig(_StrictModel):
-    """How data is split across simulated hospitals and how long FedAvg runs."""
+    """How data is split across simulated hospitals, when each joins, and how long FedAvg runs.
+
+    ``partition``: ``iid`` (seeded equal shards), ``dirichlet`` (per-class client
+    shares drawn from Dirichlet(``dirichlet_alpha``); smaller alpha = more label skew)
+    or ``preset`` (a fixed, documented class mix, see
+    ``federase.ml.datasets.partitioning.PRESETS``). ``join_rounds`` maps a client id
+    to the first round it trains in; unlisted clients join at round 1.
+    """
 
     num_clients: int = Field(ge=2, le=26)
     rounds: int = Field(ge=1, le=1000)
-    partition: Literal["iid"] = "iid"
+    partition: Literal["iid", "dirichlet", "preset"] = "iid"
+    dirichlet_alpha: float | None = Field(default=None, gt=0, le=1000)
+    preset: Literal["distinct_c"] | None = None
+    join_rounds: dict[str, int] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if (self.partition == "dirichlet") != (self.dirichlet_alpha is not None):
+            raise ValueError("dirichlet_alpha is required with, and only valid with, 'dirichlet'")
+        if (self.partition == "preset") != (self.preset is not None):
+            raise ValueError("preset is required with, and only valid with, partition 'preset'")
+        if self.preset == "distinct_c" and self.num_clients != 3:
+            raise ValueError("preset 'distinct_c' needs exactly 3 clients")
+        ids = hospital_ids(self.num_clients)
+        unknown = sorted(set(self.join_rounds) - set(ids))
+        if unknown:
+            raise ValueError(f"join_rounds names unknown clients {unknown}; clients are {ids}")
+        if any(not 1 <= value <= self.rounds for value in self.join_rounds.values()):
+            raise ValueError(f"join_rounds values must be in [1, {self.rounds}]")
+        if all(self.join_round(client) > 1 for client in ids):
+            raise ValueError("at least one client must join at round 1")
+        return self
+
+    def join_round(self, client_id: str) -> int:
+        """First round ``client_id`` trains in."""
+        return self.join_rounds.get(client_id, 1)
 
 
 class TrainingConfig(_StrictModel):
@@ -326,10 +368,24 @@ class RuntimeConfig(_StrictModel):
     eval_batch_size: int = Field(default=1024, ge=1, le=65536)
 
 
+class UnlearningConfig(_StrictModel):
+    """Which hospital's contribution is to be removed, and the optional canary technique.
+
+    Canaries are an *evaluation technique*: a ``canary_fraction`` of the target's
+    TRAIN samples are stamped with a fixed trigger and relabelled to
+    ``canary_label`` (rule: ``federase.ml.datasets.canary``), so that forgetting
+    can be measured. They are synthetic and never part of any real hospital's data.
+    """
+
+    target_client: str = Field(pattern=r"^hospital_[a-z]$")
+    canary_fraction: float | None = Field(default=None, gt=0, le=0.5)
+    canary_label: int = Field(default=0, ge=0, le=255)
+
+
 class ExperimentConfig(_StrictModel):
     """One reproducible experiment: a centralized baseline or a FedAvg simulation."""
 
-    schema_version: Literal[2] = 2
+    schema_version: Literal[3] = 3
     kind: Literal["centralized", "fedavg"]
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
     description: str = Field(default="", max_length=2000)
@@ -338,14 +394,21 @@ class ExperimentConfig(_StrictModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     training: TrainingConfig
     federation: FederationConfig | None = None
+    unlearning: UnlearningConfig | None = None
     runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
 
     @model_validator(mode="after")
-    def _federation_matches_kind(self) -> Self:
+    def _sections_match_kind(self) -> Self:
         if self.kind == "fedavg" and self.federation is None:
             raise ValueError("kind 'fedavg' requires a federation section")
         if self.kind == "centralized" and self.federation is not None:
             raise ValueError("kind 'centralized' must not have a federation section")
+        if self.unlearning is not None:
+            if self.federation is None:
+                raise ValueError("an unlearning section needs kind 'fedavg'")
+            ids = hospital_ids(self.federation.num_clients)
+            if self.unlearning.target_client not in ids:
+                raise ValueError(f"unlearning.target_client must be one of {ids}")
         return self
 
     def config_hash(self) -> str:

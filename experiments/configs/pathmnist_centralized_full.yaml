@@ -1,6 +1,6 @@
 # Centralized baseline, full: all 89,996 official training images. Pairs with
 # pathmnist_fedavg_full.yaml (same seed, model, optimiser and total passes).
-schema_version: 2
+schema_version: 3
 kind: centralized
 name: pathmnist-centralized-full
 description: PathMNIST centralized baseline on the full official train split.

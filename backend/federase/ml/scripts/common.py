@@ -10,11 +10,17 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from federase.core.config import ConfigError, load_core_settings, load_experiment_config
+from federase.core.config import (
+    ConfigError,
+    CoreSettings,
+    ExperimentConfig,
+    load_core_settings,
+    load_experiment_config,
+)
 from federase.core.logging import configure_logging
 from federase.ml.experiment import run_experiment
 
-__all__ = ["format_summary", "run_cli"]
+__all__ = ["format_summary", "load_cli_config", "run_cli", "shown_path"]
 
 _BAR_WIDTH = 40
 
@@ -72,10 +78,15 @@ def format_summary(results: dict[str, Any], results_path: str) -> str:
     return "\n".join(lines)
 
 
-def run_cli(
-    kind: Literal["centralized", "fedavg"], argv: Sequence[str] | None, *, description: str
-) -> int:
-    """Parse ``--config``, check its kind, run it and print the summary. Returns an exit code."""
+def load_cli_config(
+    argv: Sequence[str] | None, *, description: str, kind: Literal["centralized", "fedavg"]
+) -> tuple[CoreSettings, ExperimentConfig, Path] | int:
+    """Parse ``--config``, set up logging (stderr) and load the config.
+
+    Returns:
+        ``(settings, config, path)``, or an exit code if the config is invalid
+        or not of ``kind``.
+    """
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--config", required=True, type=Path, help="experiment YAML file")
     args = parser.parse_args(argv)
@@ -89,12 +100,23 @@ def run_cli(
     if config.kind != kind:
         print(f"error: {args.config} has kind {config.kind!r}; expected {kind!r}", file=sys.stderr)
         return 2
-    outcome = run_experiment(config, settings, config_path=args.config)
-    path = outcome.results_path
-    shown = (
-        path.relative_to(settings.project_root)
-        if path.is_relative_to(settings.project_root)
-        else path
-    )
-    print(format_summary(outcome.results, shown.as_posix()))
+    return settings, config, args.config
+
+
+def shown_path(path: Path, settings: CoreSettings) -> str:
+    """``path`` relative to the project root when inside it, POSIX style."""
+    root = settings.project_root
+    return (path.relative_to(root) if path.is_relative_to(root) else path).as_posix()
+
+
+def run_cli(
+    kind: Literal["centralized", "fedavg"], argv: Sequence[str] | None, *, description: str
+) -> int:
+    """Parse ``--config``, check its kind, run it and print the summary. Returns an exit code."""
+    loaded = load_cli_config(argv, description=description, kind=kind)
+    if isinstance(loaded, int):
+        return loaded
+    settings, config, path = loaded
+    outcome = run_experiment(config, settings, config_path=path)
+    print(format_summary(outcome.results, shown_path(outcome.results_path, settings)))
     return 0

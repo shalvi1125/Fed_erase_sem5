@@ -74,7 +74,7 @@ def test_loads_valid_yaml_and_applies_defaults(write_config: WriteConfig) -> Non
 
     assert config.name == "bloodmnist-fedavg-iid"
     assert config.seed == 1234
-    assert config.schema_version == 2
+    assert config.schema_version == 3
     assert config.kind == "fedavg"
     assert config.dataset.name == "bloodmnist"
     assert config.dataset.image_size == 28
@@ -167,8 +167,19 @@ def test_dataset_names_match_installed_medmnist() -> None:
         ("training.optimizer", "rmsprop", "training.optimizer"),
         ("dataset.max_train_samples", 10, "dataset.max_train_samples"),
         ("federation.num_clients", 27, "federation.num_clients"),
-        # not implemented yet, so not accepted
-        ("federation.partition", "dirichlet", "federation.partition"),
+        # partition settings must be consistent
+        ("federation.partition", "dirichlet", "federation"),  # no dirichlet_alpha
+        ("federation.dirichlet_alpha", 0.5, "federation"),  # alpha without dirichlet
+        ("federation.partition", "preset", "federation"),  # no preset name
+        ("federation.dirichlet_alpha", 0, "federation.dirichlet_alpha"),
+        ("federation.join_rounds", {"hospital_z": 2}, "federation"),  # unknown client
+        ("federation.join_rounds", {"hospital_a": 11}, "federation"),  # after the last round
+        ("federation.join_rounds", {f"hospital_{c}": 2 for c in "abcde"}, "federation"),
+        (
+            "unlearning",
+            {"target_client": "hospital_c", "canary_fraction": 0.9},
+            "unlearning.canary_fraction",
+        ),
         # unknown keys are errors, not ignored
         ("training.local_epochs", 1, "training.local_epochs"),
         ("unexpected", 1, "unexpected"),
