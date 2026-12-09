@@ -99,4 +99,4 @@ def partition_metadata(
 def save_partition_metadata(metadata: dict[str, Any], path: Path) -> None:
     """Write partition metadata as indented JSON."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8", newline="\n")

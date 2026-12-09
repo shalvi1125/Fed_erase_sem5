@@ -105,7 +105,9 @@ def save_checkpoint(
     }
     _atomic_write(
         metadata_path,
-        lambda tmp: tmp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8"),
+        lambda tmp: tmp.write_text(
+            json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n"
+        ),
     )
     return CheckpointInfo(weights_path, metadata_path, weights_sha256)
 
