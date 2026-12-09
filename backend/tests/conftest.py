@@ -3,20 +3,30 @@
 import logging
 import os
 import socket
+import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
 import structlog
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from redis import Redis
+from sqlalchemy import Engine, create_engine, text
 
+from federase.api.app import create_app
 from federase.core.config import ConfigError, Settings, load_settings
+from federase.db.engine import create_db_engine, database_url
+from federase.db.migrate import upgrade_to_head
+from federase.db.models import Base
+from federase.db.session import SessionFactory, make_session_factory
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _SETTINGS_ENV_PREFIXES = ("FEDERASE_", "POSTGRES_", "REDIS_")
 
 SettingsFactory = Callable[..., Settings]
+TEST_FERNET_KEY = "dGVzdC1vbmx5LWZlcm5ldC1rZXktMzItYnl0ZXMhISE="  # 32 bytes, tests only
 
 
 def closed_local_port() -> int:
@@ -76,6 +86,9 @@ def settings_factory(clean_env: None, project_root: Path) -> SettingsFactory:
             "postgres_password": "test-only-postgres-password",
             "postgres_db": "federase",
             "redis_password": "test-only-redis-password",
+            "jwt_secret": "test-only-jwt-secret-0123456789abcdef",
+            "mfa_encryption_key": TEST_FERNET_KEY,
+            "job_runner_enabled": False,
         }
         values.update(overrides)
         return Settings(_env_file=None, **values)
@@ -109,3 +122,101 @@ def service_settings() -> Settings:
         if not _reachable(host, port):
             unavailable(f"{name} not reachable at {host}:{port}")
     return settings
+
+
+# ------------------------------------------------------------- platform (DB/API)
+
+TEST_REDIS_DB = 15
+
+
+def _admin_engine(settings: Settings) -> Engine:
+    return create_engine(
+        database_url(settings).set(database="postgres"), isolation_level="AUTOCOMMIT"
+    )
+
+
+def create_scratch_database(settings: Settings, prefix: str) -> Settings:
+    """Create and migrate a throwaway database; returns settings pointing at it."""
+    name = f"{prefix}_{uuid.uuid4().hex[:10]}"
+    admin = _admin_engine(settings)
+    try:
+        with admin.connect() as connection:
+            connection.execute(text(f'CREATE DATABASE "{name}"'))
+    finally:
+        admin.dispose()
+    scratch = settings.model_copy(
+        update={
+            "postgres_db": name,
+            "redis_db": TEST_REDIS_DB,
+            "job_runner_enabled": False,
+            "auth_rate_limit": 1000,
+            "public_rate_limit": 1000,
+        }
+    )
+    engine = create_db_engine(scratch)
+    try:
+        upgrade_to_head(engine)
+    finally:
+        engine.dispose()
+    return scratch
+
+
+def drop_scratch_database(settings: Settings) -> None:
+    """Drop a database made by :func:`create_scratch_database`."""
+    admin = _admin_engine(settings)
+    try:
+        with admin.connect() as connection:
+            connection.execute(
+                text(f'DROP DATABASE IF EXISTS "{settings.postgres_db}" WITH (FORCE)')
+            )
+    finally:
+        admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def platform_settings(service_settings: Settings) -> Iterator[Settings]:
+    """A migrated scratch database for this test session (dropped afterwards)."""
+    settings = create_scratch_database(service_settings, "federase_test")
+    try:
+        yield settings
+    finally:
+        drop_scratch_database(settings)
+
+
+@pytest.fixture
+def factory(platform_settings: Settings) -> Iterator[SessionFactory]:
+    """Sessions on the scratch database, with every table except audit_log emptied.
+
+    The audit log is append-only (its trigger blocks TRUNCATE), so it keeps growing
+    across tests; tests that tamper with it use their own database.
+    """
+    engine = create_db_engine(platform_settings)
+    tables = [t.name for t in Base.metadata.sorted_tables if t.name != "audit_log"]
+    with engine.begin() as connection:
+        connection.execute(text(f"TRUNCATE {', '.join(tables)} CASCADE"))
+    try:
+        yield make_session_factory(engine)
+    finally:
+        engine.dispose()
+
+
+def flush_test_redis(settings: Settings) -> None:
+    """Empty the Redis database used by tests (rate-limit counters)."""
+    client = Redis(
+        host=settings.redis_host,
+        port=settings.redis_port,
+        db=TEST_REDIS_DB,
+        password=settings.redis_password.get_secret_value(),
+    )
+    try:
+        client.flushdb()
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def api(platform_settings: Settings, factory: SessionFactory) -> Iterator[TestClient]:
+    """The real app on the scratch database (job runner off), over HTTPS for Secure cookies."""
+    flush_test_redis(platform_settings)
+    with TestClient(create_app(platform_settings), base_url="https://testserver") as client:
+        yield client

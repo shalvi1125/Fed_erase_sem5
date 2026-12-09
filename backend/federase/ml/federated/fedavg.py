@@ -22,13 +22,15 @@ Contribution tracking hook: pass ``tracker`` (an :class:`UpdateTracker`) to
 :func:`run_fedavg`. ``on_client_update`` receives every :class:`ClientUpdate`
 before aggregation; ``on_round_end`` then receives a :class:`RoundSummary` with
 the aggregation weights, the global weights before and after, and the
-checkpoints, which only exist once the round has been aggregated.
+checkpoints, which only exist once the round has been aggregated. An optional
+``on_round_start`` callback receives each round's index and participant ids
+before any client trains (progress reporting).
 """
 
 import copy
 import math
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -110,6 +112,7 @@ class RoundSummary:
     global_after: StateDict
     checkpoint_before: CheckpointInfo | None
     checkpoint_after: CheckpointInfo | None
+    val_accuracy: float | None = None
 
 
 class UpdateTracker(Protocol):
@@ -212,6 +215,11 @@ class SimulatedClient:
     def num_samples(self) -> int:
         """Number of local training samples (shared with the server for weighting)."""
         return len(self._data)
+
+    @property
+    def data(self) -> Split:
+        """The local split. Only the evaluation harness may read it, never a method."""
+        return self._data
 
     def channel_moments(self) -> ChannelMoments:
         """Per-channel pixel moments of the local data (aggregate statistics only)."""
@@ -346,6 +354,7 @@ def run_fedavg(
     checkpoint_dir: Path | None = None,
     checkpoint_metadata: Mapping[str, Any] | None = None,
     tracker: UpdateTracker | None = None,
+    on_round_start: Callable[[int, tuple[str, ...]], None] | None = None,
 ) -> list[RoundResult]:
     """Run FedAvg rounds ``start_round..setup.rounds`` in place on ``model`` (the global model).
 
@@ -374,6 +383,8 @@ def run_fedavg(
         participants = setup.participants(round_index)
         if not participants:
             raise ValueError(f"no client participates in round {round_index}")
+        if on_round_start is not None:
+            on_round_start(round_index, tuple(c.client_id for c in participants))
         global_before = _cpu_state(model)
         updates: list[ClientUpdate] = []
         for client in participants:
@@ -429,6 +440,7 @@ def run_fedavg(
                     global_after=_cpu_state(model),
                     checkpoint_before=previous,
                     checkpoint_after=checkpoint,
+                    val_accuracy=None if val_result is None else val_result.accuracy,
                 )
             )
         previous = checkpoint

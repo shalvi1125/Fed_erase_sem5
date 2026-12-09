@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import REPO_ROOT, SettingsFactory
+from conftest import REPO_ROOT, TEST_FERNET_KEY, SettingsFactory
 from pydantic import ValidationError
 
 from federase.core.config import (
@@ -21,6 +21,8 @@ DOTENV = (
     "POSTGRES_PASSWORD=pw-from-file\n"
     "POSTGRES_DB=federase\n"
     "REDIS_PASSWORD=redis-from-file\n"
+    f"FEDERASE_JWT_SECRET={'j' * 32}\n"
+    f"FEDERASE_MFA_ENCRYPTION_KEY={TEST_FERNET_KEY}\n"
     "FEDERASE_LOG_FORMAT=console\n"
 )
 
@@ -36,6 +38,8 @@ def test_reads_environment_variables(
         "POSTGRES_PORT": "6543",
         "REDIS_PASSWORD": "env-redis-password",
         "REDIS_DB": "3",
+        "FEDERASE_JWT_SECRET": "j" * 32,
+        "FEDERASE_MFA_ENCRYPTION_KEY": TEST_FERNET_KEY,
         "FEDERASE_LOG_LEVEL": "DEBUG",
         "FEDERASE_HEALTH_TIMEOUT_SECONDS": "0.5",
     }.items():
@@ -92,7 +96,14 @@ def test_missing_required_values_are_all_reported(clean_env: None, project_root:
     with pytest.raises(ValidationError) as excinfo:
         Settings(_env_file=None, project_root=project_root)
     missing = {error["loc"][0] for error in excinfo.value.errors()}
-    assert missing == {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "REDIS_PASSWORD"}
+    assert missing == {
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_DB",
+        "REDIS_PASSWORD",
+        "jwt_secret",
+        "mfa_encryption_key",
+    }
 
 
 @pytest.mark.parametrize(
@@ -120,8 +131,13 @@ def test_invalid_values_are_rejected(
 def test_production_requires_strong_secrets(settings_factory: SettingsFactory) -> None:
     with pytest.raises(ValidationError, match="at least 16 characters"):
         settings_factory(env="production", postgres_password="short")
+    with pytest.raises(ValidationError, match="https in production"):
+        settings_factory(env="production", postgres_password="p" * 16, redis_password="r" * 16)
     settings = settings_factory(
-        env="production", postgres_password="p" * 16, redis_password="r" * 16
+        env="production",
+        postgres_password="p" * 16,
+        redis_password="r" * 16,
+        frontend_origin="https://app.example.org",
     )
     assert settings.env == "production"
 

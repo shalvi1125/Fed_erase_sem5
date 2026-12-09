@@ -69,7 +69,13 @@ backend\.venv\Scripts\python -m federase.core.env_init   # writes .env with gene
 cd infra; docker compose up -d                           # postgres + redis (healthchecked)
 ```
 Checks (from `backend/`): `ruff format --check .`, `ruff check .`, `mypy`, `pytest`.
-Run API (from `backend/`): `uvicorn federase.api.main:app`, then GET /health.
+Platform (from `backend/`): `python -m federase.cli migrate`, `create-platform-admin
+--email ... [--password-stdin]`, `create-hospital --slug --name`, `verify-audit`,
+`export-openapi` (rewrites `docs/openapi.json`; a test fails when it is stale).
+Demo: `python -m federase.ml.scripts.bootstrap_demo --admin-email ... --invite
+hospital_c=...` (hospitals A/B/C, one-time invite links, queues a training job).
+Run API (from `backend/`): `uvicorn federase.api.main:app`, then GET /health. The API
+process runs the job runner thread (`FEDERASE_JOB_RUNNER_ENABLED`); run ONE such process.
 Containerised backend: `docker compose --profile app up -d --build` (in `infra/`).
 Experiments (from `backend/`): `python -m federase.ml.scripts.run_baseline --config
 ../experiments/configs/pathmnist_centralized_quick.yaml` (and `run_fedavg` with a
@@ -94,8 +100,9 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
   weights/global before+after/checkpoints): `federase/ml/federated/fedavg.py`
 - Partitioners (iid, dirichlet, presets): `ml/datasets/partitioning.py`; canary rule:
   `ml/datasets/canary.py`
-- Contribution tracker + `ContributionRepository` (file-backed now, DB later):
-  `ml/contribution/tracker.py`; theory: `docs/influence.md`
+- Contribution tracker + `ContributionRepository` protocol: `ml/contribution/tracker.py`
+  (file-backed for offline runs); DB-backed `DbContributionRepository` + secure delta
+  erasure: `db/contributions.py`; theory: `docs/influence.md`
 - Unlearning baselines / metrics / end-to-end comparison: `ml/unlearning/{baselines,
   metrics,runner}.py`; shared run plumbing (`recorded_run`, `build_federation`):
   `ml/experiment.py`
@@ -112,6 +119,19 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
   (`load_core_settings()`), which needs no DB/Redis secrets.
 - `.env.example` must list every Settings variable with a comment above it
   (enforced by `tests/test_repo_contracts.py`).
+- Platform design + security notes: `docs/platform.md`; contract: `docs/openapi.json`.
+- DB: models `db/models.py`; sessions/`transaction()` `db/session.py`; Alembic
+  `backend/alembic.ini` + `db/migrations/` (append-only audit triggers in v0001),
+  `db/migrate.py`; hash-chained audit `db/audit.py`; accounts/invitations
+  `db/accounts.py`; login/MFA/refresh rotation/step-up `db/auth.py`; JWT, TOTP,
+  Fernet, token digests `core/security.py`.
+- API: deps (`Principal`, roles, step-up, rate limit, DB) `api/deps/`; routes
+  `api/routes/{auth,admin,registry,jobs,deletions,audit}.py`; security headers
+  `api/middleware.py`. Tenant matrix test: `tests/test_api_tenancy.py` (a new route
+  must get a probe there, or that test fails).
+- Jobs: queue/scheduling locks `jobs/queue.py`, runner thread `jobs/runner.py`,
+  persistent events `jobs/events.py`, handlers `jobs/{training,unlearn}.py`, deletion
+  workflow `jobs/deletions.py`. CLI: `federase/cli.py`.
 
 ## Conventions
 - Dependency pins: lower bound = verified version; upper = next major (next minor for
@@ -132,6 +152,13 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
 - Clients never pool raw data: normalisation comes from summed per-client
   `ChannelMoments`. Partitions are recorded as official train-split indices (hashes
   and histograms only in `partition.json`).
+- Tenancy: every tenant-data query filters by `Principal`; another hospital's row is
+  a 404 (same as missing). Routes are plain `def` (threadpool, sync SQLAlchemy);
+  only rate limiting and the SSE stream are async.
+- Every state change that matters is audited in the same transaction
+  (`append_audit`); auth failures are audited too, so commit before raising.
+- Schema changes need an Alembic revision (`test_db_schema` compares models with the
+  migrated DB). Tests needing a privileged DB (tamper) make their own scratch DB.
 - Line endings are LF (`.gitattributes`). Checkpoints, datasets and non-JSON results
   are git-ignored (verified by `tests/test_repo_contracts.py::test_gitignore`).
 
@@ -156,3 +183,12 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
   float16 uploads), verification thresholds, policy-driven escalation ladder with
   model versions and promotion only on pass, events, `run_unlearning` (JSON + HTML
   report), `run_baselines --seeds` (mean +/- std summary).
+- Prompt 4 (secure platform API): 13-table schema via Alembic; Argon2id, invitations
+  (hashed, one-time), TOTP MFA (encrypted secrets, replay-safe), 10-min JWT + rotating
+  refresh cookie with reuse detection, signed double-submit CSRF, step-up tokens,
+  Redis rate limits, strict CORS + security headers; tenant scoping on every route
+  (parametrized cross-tenant test); Postgres-backed job queue with one runner thread,
+  `fl_training`/`unlearn` jobs on the Prompt 1-3 code, DB contribution records,
+  gap-free job events over SSE with Last-Event-ID; deletion workflow with four-eyes
+  approval, promotion only on pass, secure delta erasure; append-only hash-chained
+  audit log with verification; CLI + `bootstrap_demo`; OpenAPI snapshot.

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import SettingsFactory, closed_local_port
+from conftest import TEST_FERNET_KEY, SettingsFactory, closed_local_port
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -81,7 +81,10 @@ def test_request_log_line_has_request_id_and_no_query_string(
 
 def test_docs_are_disabled_in_production(settings_factory: SettingsFactory) -> None:
     production = settings_factory(
-        env="production", postgres_password="p" * 16, redis_password="r" * 16
+        env="production",
+        postgres_password="p" * 16,
+        redis_password="r" * 16,
+        frontend_origin="https://app.example.org",
     )
     with TestClient(create_app(production)) as client:
         assert client.get("/docs").status_code == 404
@@ -98,6 +101,8 @@ def test_asgi_entrypoint_builds_app_from_environment(clean_env: None, project_ro
         "POSTGRES_PASSWORD": "entrypoint-password",
         "POSTGRES_DB": "d",
         "REDIS_PASSWORD": "entrypoint-redis",
+        "FEDERASE_JWT_SECRET": "entrypoint-jwt-secret-0123456789abcdef",
+        "FEDERASE_MFA_ENCRYPTION_KEY": TEST_FERNET_KEY,
     }
     script = "from federase.api.main import app; print(type(app).__name__, app.title)"
     result = subprocess.run(

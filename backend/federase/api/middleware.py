@@ -9,7 +9,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from federase.core.logging import get_logger, new_request_id, request_context
 
-__all__ = ["REQUEST_ID_HEADER", "RequestContextMiddleware"]
+__all__ = ["REQUEST_ID_HEADER", "RequestContextMiddleware", "SecurityHeadersMiddleware"]
 
 REQUEST_ID_HEADER: Final = "X-Request-ID"
 _VALID_REQUEST_ID: Final = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
@@ -66,3 +66,48 @@ class RequestContextMiddleware:
                     status_code=status_code,
                     duration_ms=round((time.perf_counter() - started) * 1000, 2),
                 )
+
+
+_SECURITY_HEADERS: Final = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+    ("Cross-Origin-Resource-Policy", "same-site"),
+    ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"),
+    ("Strict-Transport-Security", "max-age=63072000; includeSubDomains"),
+)
+_API_CSP: Final = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+_DOCS_PATHS: Final = ("/docs", "/openapi.json")
+
+
+class SecurityHeadersMiddleware:
+    """Add security headers to every HTTP response.
+
+    API responses get a deny-all Content-Security-Policy and ``Cache-Control:
+    no-store`` (they carry tokens and tenant data). The interactive docs, which
+    exist only outside production, keep FastAPI's defaults so Swagger UI loads.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        """Wrap ``app``."""
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Handle one ASGI connection."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        docs = str(scope.get("path", "")).startswith(_DOCS_PATHS)
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in _SECURITY_HEADERS:
+                    headers.setdefault(name, value)
+                if not docs:
+                    headers.setdefault("Content-Security-Policy", _API_CSP)
+                    headers.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)

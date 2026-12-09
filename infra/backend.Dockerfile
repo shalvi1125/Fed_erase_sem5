@@ -34,4 +34,5 @@ ENV PATH="/opt/venv/bin:$PATH" \
 WORKDIR /app
 USER federase
 EXPOSE 8000
-CMD ["uvicorn", "federase.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Apply migrations, then serve. Exactly one API replica should run the job runner.
+CMD ["sh", "-c", "python -m federase.cli migrate && exec uvicorn federase.api.main:app --host 0.0.0.0 --port 8000"]

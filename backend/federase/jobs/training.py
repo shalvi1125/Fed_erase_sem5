@@ -1,0 +1,223 @@
+"""``fl_training`` jobs: tracked FedAvg training of the platform's global model.
+
+Runs the Prompt 1-3 training code with contributions stored in PostgreSQL (deltas
+on disk), streams round/client progress as job events, and registers the trained
+model as version 0 of a new lineage, which becomes the active model. Hospitals
+with a completed deletion are left out of every new training run.
+"""
+
+import uuid
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from federase.core.config import (
+    CoreSettings,
+    ExperimentConfig,
+    hospital_ids,
+    load_experiment_config,
+)
+from federase.db.audit import append_audit
+from federase.db.contributions import DbContributionRepository
+from federase.db.models import DeletionRequest, Hospital, Job, ModelVersionRow
+from federase.db.session import SessionFactory, transaction
+from federase.jobs.events import DbEventEmitter
+from federase.ml.experiment import recorded_run
+from federase.ml.federated.fedavg import ClientUpdate, RoundSummary
+from federase.ml.training.checkpoint import load_checkpoint
+from federase.ml.training.evaluator import evaluate
+from federase.ml.unlearning.runner import train_original
+
+__all__ = ["load_training_config", "promote", "run_training_job"]
+
+MAX_RECONSTRUCTION_ERROR = 1e-3
+
+
+def load_training_config(settings: CoreSettings, name: str) -> tuple[Path, ExperimentConfig]:
+    """Load ``experiments/configs/<name>``: a ``fedavg`` config with an unlearning section.
+
+    Raises:
+        ValueError: If the file is outside experiments/configs, missing or unsuitable.
+    """
+    base = (settings.experiments_dir / "configs").resolve()
+    path = (base / name).resolve()
+    if not path.is_relative_to(base) or not path.is_file():
+        raise ValueError(f"no config {name!r} under experiments/configs")
+    config = load_experiment_config(path)
+    if config.kind != "fedavg" or config.unlearning is None or config.federation is None:
+        raise ValueError("training jobs need a kind 'fedavg' config with an unlearning section")
+    return path, config
+
+
+class _Progress:
+    """Turns FedAvg callbacks into job events (client metrics only to their hospital)."""
+
+    def __init__(self, emitter: DbEventEmitter, hospitals: Mapping[str, uuid.UUID]) -> None:
+        self._emitter = emitter
+        self._hospitals = hospitals
+
+    def on_round_start(self, round_index: int, participants: tuple[str, ...]) -> None:
+        self._emitter.record(
+            "fl.round_started", {"round": round_index, "participants": list(participants)}
+        )
+
+    def on_client_update(self, update: ClientUpdate) -> None:
+        self._emitter.record(
+            "fl.client_update",
+            {"round": update.round_index, **update.metrics()},
+            hospital_id=self._hospitals[update.client_id],
+        )
+
+    def on_round_end(self, summary: RoundSummary) -> None:
+        self._emitter.record(
+            "fl.round_aggregated",
+            {
+                "round": summary.round_index,
+                "participants": sorted(summary.weights),
+                "val_accuracy": summary.val_accuracy,
+                "global_state_sha256": None
+                if summary.checkpoint_after is None
+                else summary.checkpoint_after.state_sha256,
+            },
+        )
+
+
+def promote(session: Session, version: ModelVersionRow, *, actor_job: uuid.UUID) -> None:
+    """Make ``version`` the single active model; the previous one becomes superseded."""
+    previous = session.scalars(
+        select(ModelVersionRow).where(ModelVersionRow.status == "active").with_for_update()
+    ).all()
+    session.execute(
+        update(ModelVersionRow)
+        .where(ModelVersionRow.status == "active")
+        .values(status="superseded")
+    )
+    session.flush()
+    version.status = "active"
+    session.add(version)
+    session.flush()
+    append_audit(
+        session,
+        "model.promoted",
+        target_type="model_version",
+        target_id=version.id,
+        payload={
+            "training_job_id": str(version.training_job_id),
+            "version": version.version,
+            "strategy": version.strategy,
+            "state_sha256": version.state_sha256,
+            "superseded": [str(row.id) for row in previous],
+            "job_id": str(actor_job),
+        },
+    )
+
+
+def run_training_job(
+    settings: CoreSettings, factory: SessionFactory, job_id: uuid.UUID, emitter: DbEventEmitter
+) -> dict[str, Any]:
+    """Train, register version 0 and promote it. Returns the job's result record."""
+    with factory() as session:
+        job = session.get(Job, job_id)
+        if job is None:
+            raise ValueError(f"job {job_id} not found")
+        params = dict(job.params)
+        hospitals = {row.slug: row.id for row in session.scalars(select(Hospital))}
+        excluded = sorted(
+            session.scalars(
+                select(Hospital.slug)
+                .join(DeletionRequest, DeletionRequest.hospital_id == Hospital.id)
+                .where(DeletionRequest.status == "completed")
+            ).all()
+        )
+    path, config = load_training_config(settings, str(params["config"]))
+    if config.federation is None:  # unreachable: checked by load_training_config
+        raise ValueError("config has no federation section")
+    clients = hospital_ids(config.federation.num_clients)
+    missing = [c for c in clients if c not in hospitals]
+    if missing:
+        raise ValueError(f"no hospital registered for federation clients {missing}")
+    excluded = [c for c in excluded if c in clients]
+    if len(clients) - len(excluded) < 2:
+        raise ValueError("fewer than two hospitals remain eligible for training")
+
+    with recorded_run(config, settings, config_path=path, procedure="platform_training") as run:
+        run.results["platform"] = {"job_id": str(job_id), "excluded_hospitals": excluded}
+        repository = DbContributionRepository(
+            factory,
+            training_job_id=job_id,
+            hospital_ids=hospitals,
+            root=run.checkpoint_dir / "contributions",
+        )
+        progress = _Progress(emitter, hospitals)
+        original = train_original(
+            config,
+            settings,
+            run,
+            repository=repository,
+            observer=progress,
+            on_round_start=progress.on_round_start,
+            exclude=excluded,
+        )
+        if original.reconstruction_error > MAX_RECONSTRUCTION_ERROR:
+            raise ValueError("stored contributions do not reconstruct the trained model")
+        test = evaluate(
+            original.model,
+            original.prepared.data.test,
+            num_classes=original.prepared.data.num_classes,
+            normalization=original.setup.normalization,
+            device=original.device,
+            batch_size=config.runtime.eval_batch_size,
+        )
+        run.results["platform"]["test_accuracy"] = test.accuracy
+        run.results["platform"]["reconstruction_max_abs_error"] = original.reconstruction_error
+        run_id, results_path = run.run_id, run.rel(run.results_path)
+        original_dir, contributions = run.rel(original.original_dir), run.rel(repository.root)
+    final = load_checkpoint(original.original_dir / f"round_{original.setup.rounds:03d}.json")
+    result: dict[str, Any] = {
+        "run_id": run_id,
+        "results": results_path,
+        "original_dir": original_dir,
+        "contributions_root": contributions,
+        "participants": [c.client_id for c in original.setup.clients],
+        "excluded": excluded,
+        "rounds": original.setup.rounds,
+        "test_accuracy": test.accuracy,
+        "reconstruction_max_abs_error": original.reconstruction_error,
+        "model_version": 0,
+    }
+    with transaction(factory) as session:
+        version = ModelVersionRow(
+            training_job_id=job_id,
+            version=0,
+            strategy="fedavg",
+            parent_version=None,
+            status="superseded",  # set to active by promote()
+            state_sha256=final.state_sha256,
+            checkpoint=f"{original_dir}/round_{original.setup.rounds:03d}.json",
+            test_accuracy=test.accuracy,
+            created_by_job_id=job_id,
+        )
+        append_audit(
+            session,
+            "model.version_created",
+            target_type="job",
+            target_id=job_id,
+            payload={"version": 0, "strategy": "fedavg", "state_sha256": final.state_sha256},
+        )
+        promote(session, version, actor_job=job_id)
+        emitter.record(
+            "model.version_created",
+            {
+                "version": 0,
+                "strategy": "fedavg",
+                "parent": None,
+                "state_sha256": final.state_sha256,
+                "status": "active",
+                "test_accuracy": test.accuracy,
+            },
+            session=session,
+        )
+    return result

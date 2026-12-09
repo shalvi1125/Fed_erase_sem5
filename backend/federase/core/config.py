@@ -14,6 +14,8 @@ Relative directories are resolved against the project root, never the current
 working directory, so artefacts land in the same place wherever a command runs.
 """
 
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -73,6 +75,8 @@ _ROOT_MARKER: Final = Path("backend", "pyproject.toml")
 _M = TypeVar("_M", bound=BaseModel)
 MAX_CONFIG_BYTES: Final = 1_000_000
 PRODUCTION_MIN_SECRET_LENGTH: Final = 16
+MIN_JWT_SECRET_LENGTH: Final = 32
+_ORIGIN: Final = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
 
 Environment = Literal["development", "test", "production"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -210,11 +214,53 @@ class Settings(CoreSettings):
     redis_password: SecretStr = Field(validation_alias="REDIS_PASSWORD")
     redis_db: int = Field(default=0, ge=0, le=15, validation_alias="REDIS_DB")
 
-    @field_validator("postgres_password", "redis_password", mode="after")
+    # Authentication and sessions
+    jwt_secret: SecretStr = Field(description="HMAC key for access/MFA/step-up JWTs.")
+    mfa_encryption_key: SecretStr = Field(description="Fernet key encrypting TOTP secrets.")
+    frontend_origin: str = Field(
+        default="http://localhost:3000", description="Only origin allowed by CORS and CSRF."
+    )
+    access_token_minutes: int = Field(default=10, ge=1, le=60)
+    refresh_token_days: int = Field(default=7, ge=1, le=90)
+    step_up_minutes: int = Field(default=5, ge=1, le=15)
+    invite_hours: int = Field(default=72, ge=1, le=24 * 14)
+    auth_rate_limit: int = Field(default=10, ge=1, description="Attempts per window.")
+    auth_rate_window_seconds: int = Field(default=300, ge=1)
+    public_rate_limit: int = Field(default=5, ge=1, description="Requests per hour per IP.")
+    job_runner_enabled: bool = Field(
+        default=True, description="Run queued jobs in a background thread of the API process."
+    )
+
+    @field_validator("postgres_password", "redis_password", "jwt_secret", mode="after")
     @classmethod
     def _secret_not_blank(cls, value: SecretStr) -> SecretStr:
         if not value.get_secret_value().strip():
             raise ValueError("must not be empty")
+        return value
+
+    @field_validator("jwt_secret", mode="after")
+    @classmethod
+    def _jwt_secret_is_long(cls, value: SecretStr) -> SecretStr:
+        if len(value.get_secret_value()) < MIN_JWT_SECRET_LENGTH:
+            raise ValueError(f"must be at least {MIN_JWT_SECRET_LENGTH} characters")
+        return value
+
+    @field_validator("mfa_encryption_key", mode="after")
+    @classmethod
+    def _fernet_key(cls, value: SecretStr) -> SecretStr:
+        try:
+            raw = base64.urlsafe_b64decode(value.get_secret_value().encode("ascii"))
+        except (binascii.Error, UnicodeEncodeError, ValueError):
+            raw = b""
+        if len(raw) != 32:
+            raise ValueError("must be a Fernet key (url-safe base64 of 32 bytes)")
+        return value
+
+    @field_validator("frontend_origin", mode="after")
+    @classmethod
+    def _origin(cls, value: str) -> str:
+        if not _ORIGIN.fullmatch(value):
+            raise ValueError("must be an origin such as https://app.example.org (no path)")
         return value
 
     @model_validator(mode="after")
@@ -227,6 +273,8 @@ class Settings(CoreSettings):
                         f"{name} must be at least {PRODUCTION_MIN_SECRET_LENGTH} "
                         "characters in production"
                     )
+            if not self.frontend_origin.startswith("https://"):
+                raise ValueError("frontend_origin must use https in production")
         return self
 
 

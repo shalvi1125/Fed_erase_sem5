@@ -86,7 +86,9 @@ class ContributionRecord:
 
 
 class ContributionRepository(Protocol):
-    """Storage for contribution records and their delta tensors."""
+    """Storage for contribution records and their delta tensors (files under ``root``)."""
+
+    root: Path
 
     def add(self, record: ContributionRecord, delta: Mapping[str, Tensor]) -> ContributionRecord:
         """Store ``delta`` and its record; return the record with ``delta`` set."""

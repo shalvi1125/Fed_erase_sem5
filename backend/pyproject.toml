@@ -32,6 +32,11 @@ dependencies = [
     # Config / logging
     "pyyaml>=6.0.2,<7",
     "structlog>=26.1,<27",
+    # Security
+    "argon2-cffi>=25.1,<26",
+    "pyjwt>=2.15,<3",
+    "pyotp>=2.12,<3",
+    "cryptography>=50.0,<51",
 ]
 
 [project.optional-dependencies]
@@ -74,6 +79,8 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "S101", "S105", "S106", "S311", "S603"]
+# Generated migrations: long SQL literals and constraint expressions.
+"federase/db/migrations/versions/**" = ["E501"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]

@@ -24,6 +24,7 @@ fails, and records every step in a tamper-evident audit log.
 | 1 | PathMNIST centralized baseline and simulated 3-hospital FedAvg (plain PyTorch) | done |
 | 2 | Non-IID partitions, late joiners, canaries, contribution tracking, unlearning baselines | done |
 | 3 | FedErase method, resource-aware policy, verification, escalation ladder, reports | done |
+| 4 | Secure API: invitations, Argon2id + TOTP MFA, rotating refresh tokens, tenant scoping, jobs with SSE events, four-eyes deletion workflow, hash-chained audit log | done |
 
 Each later phase is built and verified before the next one starts.
 
@@ -43,7 +44,8 @@ backend\.venv\Scripts\python -m federase.core.env_init
 ```
 
 `env_init` writes `.env` from `.env.example` with freshly generated database and
-Redis passwords. Then start PostgreSQL and Redis:
+Redis passwords, a JWT signing secret and the MFA encryption key. An older `.env`
+gains the new secrets with `env_init --add-missing`. Then start PostgreSQL and Redis:
 
 ```powershell
 cd infra
@@ -52,10 +54,13 @@ docker compose ps
 cd ..
 ```
 
-Run the API and check it:
+Create the schema and the first platform admin (password prompted; MFA is set up at
+first login), then run the API and check it:
 
 ```powershell
 cd backend
+.venv\Scripts\python -m federase.cli migrate
+.venv\Scripts\python -m federase.cli create-platform-admin --email you@example.org
 .venv\Scripts\uvicorn federase.api.main:app
 ```
 
@@ -82,6 +87,8 @@ backend/.venv/bin/python -m federase.core.env_init
 (cd infra && docker compose up -d && docker compose ps)
 
 cd backend
+.venv/bin/python -m federase.cli migrate
+.venv/bin/python -m federase.cli create-platform-admin --email you@example.org
 .venv/bin/uvicorn federase.api.main:app
 # in another terminal
 curl -s http://127.0.0.1:8000/health
@@ -122,6 +129,43 @@ read-only filesystem):
 cd infra
 docker compose --profile app up -d --build
 ```
+
+The container applies migrations before it starts serving. Training jobs also need
+the experiment configs and the dataset inside the container, which the image does not
+ship yet; run training from a local `uvicorn` for now.
+
+## Platform API
+
+Design and security notes: [docs/platform.md](docs/platform.md). Contract:
+[docs/openapi.json](docs/openapi.json) (`python -m federase.cli export-openapi`).
+
+- **No public sign-up.** Platform admins come from the CLI; everyone else from a
+  one-time, expiring invitation link (`POST /admin/invitations`). The landing-page
+  form posts to `POST /public/access-requests` (rate-limited).
+- **Login:** password, then a TOTP code (mandatory for platform and hospital admins).
+  The session is a 10-minute bearer token plus a rotating refresh token in an
+  httpOnly, Secure, SameSite=Strict cookie. Reusing a rotated refresh token ends the
+  session. Sensitive actions need a 5-minute step-up token (password + fresh code).
+- **Tenancy:** a hospital admin sees only their hospital's data; anything else is a 404.
+- **Jobs:** `fl_training` and `unlearn` run in a background thread of the API process.
+  Progress events stream over SSE (`GET /jobs/{id}/events`, resumable with
+  `Last-Event-ID`) and page as JSON (`.../events/history`).
+- **Deletion:** a hospital admin drafts and submits (step-up); a different platform
+  admin approves (step-up). The unlearning job runs, promotes the new model version
+  only if verification passes, then erases the hospital's stored updates.
+- **Audit:** an append-only, SHA-256 hash-chained log. `GET /audit/verify` or
+  `python -m federase.cli verify-audit` reports the first broken link.
+
+Demo bootstrap (after `create-platform-admin`; the running API's job runner picks up
+the training job):
+
+```bash
+python -m federase.ml.scripts.bootstrap_demo --admin-email you@example.org \
+    --invite hospital_a=admin-a@example.org --invite hospital_c=admin-c@example.org
+```
+
+It registers hospitals A, B and C, prints each invitation link once and queues a
+training job on `pathmnist_unlearning_demo.yaml`.
 
 ## Configuration
 

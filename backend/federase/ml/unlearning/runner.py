@@ -12,8 +12,8 @@ influence identity ``w_0 + sum delta = w_T`` on the stored deltas. Then:
 
 import statistics
 import time
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -25,6 +25,7 @@ from federase.core.logging import get_logger
 from federase.core.provenance import runtime_environment
 from federase.ml.contribution.tracker import (
     ContributionRecord,
+    ContributionRepository,
     ContributionTracker,
     FileContributionRepository,
     reconstruct,
@@ -45,7 +46,14 @@ from federase.ml.experiment import (
     recorded_run,
     resolve_device,
 )
-from federase.ml.federated.fedavg import FedAvgSetup, RoundResult, run_fedavg
+from federase.ml.federated.fedavg import (
+    ClientUpdate,
+    FedAvgSetup,
+    RoundResult,
+    RoundSummary,
+    UpdateTracker,
+    run_fedavg,
+)
 from federase.ml.models.cnn import count_parameters
 from federase.ml.resources.policy import decide
 from federase.ml.resources.simulator import (
@@ -77,11 +85,16 @@ __all__ = [
     "AGGREGATED",
     "METHODS",
     "NOT_PROVEN",
+    "TrainedOriginal",
     "aggregate_comparisons",
     "format_aggregate",
     "format_comparison",
+    "load_original",
+    "load_unlearning_inputs",
     "run_unlearning_baselines",
     "run_unlearning_orchestrator",
+    "save_unlearned",
+    "train_original",
 ]
 
 METHODS: Final = ("original", "retrain", "subtraction", "rollback", "fed_erase")
@@ -103,7 +116,12 @@ def _dir_bytes(path: Path) -> int:
 
 @dataclass(frozen=True)
 class TrainedOriginal:
-    """The original federation after tracked training, with its stored artefacts."""
+    """The original federation after tracked training, with its stored artefacts.
+
+    ``target_client`` is the hospital to unlearn. It defaults to the config's
+    ``unlearning.target_client`` (the hospital that carries the canaries), but the
+    platform may unlearn any participating hospital; canary metrics then do not apply.
+    """
 
     config: ExperimentConfig
     unlearning: UnlearningConfig
@@ -111,13 +129,14 @@ class TrainedOriginal:
     prepared: TrainingData
     federation: Federation
     model: nn.Module
-    repository: FileContributionRepository
+    repository: ContributionRepository
     original_dir: Path
     rounds: list[RoundResult]
     seconds: float
     records: list[ContributionRecord]
     reconstruction_error: float
     factory: ModelFactory
+    target_client: str
 
     @property
     def setup(self) -> FedAvgSetup:
@@ -127,7 +146,12 @@ class TrainedOriginal:
     @property
     def target(self) -> str:
         """The hospital to unlearn."""
-        return self.unlearning.target_client
+        return self.target_client
+
+    @property
+    def canary_target(self) -> bool:
+        """Whether the target is the hospital whose data carries the canaries."""
+        return self.target == self.unlearning.target_client and self.federation.canary is not None
 
     def context(self, run_id: str) -> UnlearningContext:
         """Read-only context for the unlearning methods (remaining validation only)."""
@@ -143,34 +167,99 @@ class TrainedOriginal:
 
     def evaluator(self) -> Evaluator:
         """Evaluation harness: the target's training data (as trained) and the test split."""
-        target_data = self.federation.target_data
-        if target_data is None:  # unreachable: the unlearning section is set
-            raise ValueError("no target data")
+        if self.target == self.unlearning.target_client and self.federation.target_data is not None:
+            target_data = self.federation.target_data  # with canaries, as trained
+        else:
+            target_data = next(c for c in self.setup.clients if c.client_id == self.target).data
         return evaluation_harness(
             target=target_data,
             test=self.prepared.data.test,
             num_classes=self.prepared.data.num_classes,
-            canary_label=self.unlearning.canary_label if self.federation.canary else None,
+            canary_label=self.unlearning.canary_label if self.canary_target else None,
             device=self.device,
             batch_size=self.config.runtime.eval_batch_size,
         )
 
 
-def _train_original(
-    config: ExperimentConfig, settings: CoreSettings, run: RunRecord
-) -> TrainedOriginal:
+class _Tee:
+    """Forward tracker callbacks to several trackers, in order."""
+
+    def __init__(self, *trackers: UpdateTracker) -> None:
+        self._trackers = trackers
+
+    def on_client_update(self, update: ClientUpdate) -> None:
+        for tracker in self._trackers:
+            tracker.on_client_update(update)
+
+    def on_round_end(self, summary: RoundSummary) -> None:
+        for tracker in self._trackers:
+            tracker.on_round_end(summary)
+
+
+def _prepare(
+    config: ExperimentConfig, settings: CoreSettings, run: RunRecord, exclude: Sequence[str]
+) -> tuple[UnlearningConfig, torch.device, TrainingData, Federation]:
+    """Load data and build the federation (minus ``exclude``), recording both in ``run``."""
     unlearning = config.unlearning
     if config.kind != "fedavg" or unlearning is None:
         raise ValueError("unlearning runs need kind 'fedavg' and an unlearning section")
     device = resolve_device(config.runtime.device)
     run.results["environment"] = runtime_environment(device)
     prepared = load_training_data(config, settings)
-    model = initial_model(config, prepared.data, device)
     federation = build_federation(config, prepared, device, run.run_dir)
+    setup = federation.setup
+    for client_id in exclude:
+        setup = setup.without(client_id, renormalize=True)
+    if exclude:
+        federation = replace(federation, setup=setup)
+        run.results["excluded_clients"] = sorted(exclude)
     run.results["canary"] = federation.canary or {"enabled": False}
+    return unlearning, device, prepared, federation
+
+
+def _reconstruction_error(
+    original_dir: Path, repository: ContributionRepository, final: Mapping[str, torch.Tensor]
+) -> tuple[list[ContributionRecord], float]:
+    records = repository.records()
+    rebuilt = reconstruct(
+        load_checkpoint(original_dir / "round_000.json").state_dict, repository, records
+    )
+    error = max(float((rebuilt[k].double() - final[k].double()).abs().max()) for k in rebuilt)
+    _log.info("contributions.reconstructed", records=len(records), max_abs_error=error)
+    return records, error
+
+
+def train_original(
+    config: ExperimentConfig,
+    settings: CoreSettings,
+    run: RunRecord,
+    *,
+    repository: ContributionRepository | None = None,
+    observer: UpdateTracker | None = None,
+    on_round_start: Callable[[int, tuple[str, ...]], None] | None = None,
+    exclude: Sequence[str] = (),
+) -> TrainedOriginal:
+    """Train the federation (minus ``exclude``) while storing every weighted delta.
+
+    Args:
+        config: A ``fedavg`` config with an ``unlearning`` section.
+        settings: Directories.
+        run: The run record (directories, results).
+        repository: Where contributions go (default: files under the run's checkpoints).
+        observer: Extra tracker receiving every update/round (progress reporting).
+        on_round_start: Called with each round's index and participants.
+        exclude: Hospitals left out of the federation entirely.
+    """
+    unlearning, device, prepared, federation = _prepare(config, settings, run, exclude)
+    model = initial_model(config, prepared.data, device)
     original_dir = run.checkpoint_dir / "original"
-    repository = FileContributionRepository(run.checkpoint_dir / "contributions")
-    tracker = ContributionTracker(repository, run_id=run.run_id, relative_to=run.root)
+    if repository is None:
+        repository = FileContributionRepository(run.checkpoint_dir / "contributions")
+    tracker: UpdateTracker = ContributionTracker(
+        repository, run_id=run.run_id, relative_to=run.root
+    )
+    if observer is not None:
+        tracker = _Tee(tracker, observer)
     started = time.perf_counter()
     rounds = run_fedavg(
         model,
@@ -178,15 +267,11 @@ def _train_original(
         checkpoint_dir=original_dir,
         checkpoint_metadata={"run_id": run.run_id, "config_hash": config.config_hash()},
         tracker=tracker,
+        on_round_start=on_round_start,
     )
     seconds = time.perf_counter() - started
-    records = repository.records()
-    rebuilt = reconstruct(
-        load_checkpoint(original_dir / "round_000.json").state_dict, repository, records
-    )
     final_state = {k: v.detach().cpu() for k, v in model.state_dict().items()}
-    error = max(float((rebuilt[k].double() - final_state[k].double()).abs().max()) for k in rebuilt)
-    _log.info("contributions.reconstructed", records=len(records), max_abs_error=error)
+    records, error = _reconstruction_error(original_dir, repository, final_state)
     return TrainedOriginal(
         config=config,
         unlearning=unlearning,
@@ -201,6 +286,52 @@ def _train_original(
         records=records,
         reconstruction_error=error,
         factory=model_factory(config, prepared.data, device),
+        target_client=unlearning.target_client,
+    )
+
+
+def load_original(
+    config: ExperimentConfig,
+    settings: CoreSettings,
+    run: RunRecord,
+    *,
+    original_dir: Path,
+    repository: ContributionRepository,
+    target: str,
+    exclude: Sequence[str] = (),
+) -> TrainedOriginal:
+    """Rebuild a previously trained federation from its config and stored artefacts.
+
+    The partition is deterministic in the config, so the data split is rebuilt
+    rather than stored (``run``'s partition.json can be compared with the
+    original's). The final checkpoint is hash-checked on load, and the stored
+    deltas must reconstruct it (the error is returned in ``reconstruction_error``).
+
+    Raises:
+        ValueError: If ``target`` is not part of the federation.
+    """
+    unlearning, device, prepared, federation = _prepare(config, settings, run, exclude)
+    if target not in {c.client_id for c in federation.setup.clients}:
+        raise ValueError(f"{target!r} is not part of this federation")
+    model = initial_model(config, prepared.data, device)
+    final = load_checkpoint(original_dir / f"round_{federation.setup.rounds:03d}.json")
+    model.load_state_dict(final.state_dict)
+    records, error = _reconstruction_error(original_dir, repository, final.state_dict)
+    return TrainedOriginal(
+        config=config,
+        unlearning=unlearning,
+        device=device,
+        prepared=prepared,
+        federation=federation,
+        model=model,
+        repository=repository,
+        original_dir=original_dir,
+        rounds=[],
+        seconds=0.0,
+        records=records,
+        reconstruction_error=error,
+        factory=model_factory(config, prepared.data, device),
+        target_client=target,
     )
 
 
@@ -242,7 +373,7 @@ def _record_original(run: RunRecord, original: TrainedOriginal) -> None:
     }
 
 
-def _load_inputs(
+def load_unlearning_inputs(
     unlearning: UnlearningConfig, settings: CoreSettings
 ) -> tuple[FedErasePolicyFile, ResourceProfiles, dict[str, Any]] | None:
     """Policy and resource files named by the config (None if not configured)."""
@@ -269,7 +400,8 @@ def _load_inputs(
     return policy, profiles, record
 
 
-def _save_unlearned(run: RunRecord, result: UnlearnedModel, target: str) -> None:
+def save_unlearned(run: RunRecord, result: UnlearnedModel, target: str) -> None:
+    """Checkpoint an unlearned model under the run and record its path and hash."""
     info = save_checkpoint(
         run.checkpoint_dir / "unlearned",
         result.method,
@@ -289,11 +421,11 @@ def run_unlearning_baselines(
     """Train, then compare retrain / subtraction / rollback (+ FedErase) for the target."""
     if config.unlearning is None:
         raise ValueError("unlearning runs need an unlearning section")
-    inputs = _load_inputs(config.unlearning, settings)
+    inputs = load_unlearning_inputs(config.unlearning, settings)
     with recorded_run(
         config, settings, config_path=config_path, procedure="unlearning_baselines"
     ) as run:
-        original = _train_original(config, settings, run)
+        original = train_original(config, settings, run)
         setup, target = original.setup, original.target
         unlearned = [
             retrain_without(
@@ -341,7 +473,7 @@ def run_unlearning_baselines(
             result.details["events"] = len(emitter.events)
             unlearned.append(result)
         for result in unlearned:
-            _save_unlearned(run, result, target)
+            save_unlearned(run, result, target)
 
         models = {"original": (original.model, setup.normalization)} | {
             r.method: (r.model, r.normalization) for r in unlearned
@@ -380,7 +512,7 @@ def run_unlearning_orchestrator(
     """Train, then walk the FedErase escalation ladder for the target and record it all."""
     if config.unlearning is None:
         raise ValueError("unlearning runs need an unlearning section")
-    inputs = _load_inputs(config.unlearning, settings)
+    inputs = load_unlearning_inputs(config.unlearning, settings)
     if inputs is None:
         raise ValueError("the orchestrator needs unlearning.policy_file and resources_file")
     policy, profiles, inputs_record = inputs
@@ -388,7 +520,7 @@ def run_unlearning_orchestrator(
         config, settings, config_path=config_path, procedure="unlearning_orchestrator"
     ) as run:
         run.results["unlearning_inputs"] = inputs_record
-        original = _train_original(config, settings, run)
+        original = train_original(config, settings, run)
         ctx = original.context(run.run_id)
         reference = retrain_without(
             ctx.target,
@@ -396,7 +528,7 @@ def run_unlearning_orchestrator(
             initial_checkpoint=original.original_dir / "round_000.json",
             model_factory=ctx.model_factory,
         )
-        _save_unlearned(run, reference, ctx.target)
+        save_unlearned(run, reference, ctx.target)
         emitter = ListEventEmitter()
         ladder = run_ladder(
             ctx,
