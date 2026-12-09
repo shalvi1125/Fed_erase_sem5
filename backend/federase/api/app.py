@@ -17,6 +17,7 @@ from federase.api.routes.deletions import router as deletions_router
 from federase.api.routes.health import router as health_router
 from federase.api.routes.jobs import router as jobs_router
 from federase.api.routes.registry import hospitals_router, models_router
+from federase.api.routes.unlearning import router as unlearning_router
 from federase.core.config import Settings, get_settings
 from federase.core.logging import configure_logging, get_logger
 from federase.core.redis_client import create_redis_client
@@ -36,6 +37,7 @@ OPENAPI_TAGS: Final[list[dict[str, Any]]] = [
     {"name": "hospitals", "description": "Tenants and their recorded contributions."},
     {"name": "models", "description": "Versions of the global model."},
     {"name": "jobs", "description": "Training/unlearning jobs and their event streams."},
+    {"name": "unlearning", "description": "Unlearning Theater snapshot and the HTML report."},
     {"name": "deletions", "description": "Four-eyes deletion requests."},
     {"name": "audit", "description": "Hash-chained, append-only audit log."},
 ]
@@ -122,6 +124,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         hospitals_router,
         models_router,
         jobs_router,
+        unlearning_router,
         deletions_router,
         audit_router,
     ):

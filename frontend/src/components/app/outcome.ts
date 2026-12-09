@@ -15,6 +15,7 @@ export interface CostView {
   wallSeconds: Num;
   rounds: Num;
   bytesCommunicated: Num;
+  storageBytes: Num;
 }
 
 export interface AttemptView {
@@ -41,6 +42,10 @@ export interface OutcomeView {
   original: EvaluationView | null;
   reference: EvaluationView | null;
   totalCost: CostView | null;
+  /** Cost of the retrained reference (recorded from Prompt 6 on). */
+  referenceCost: CostView | null;
+  /** ||original - reference||: the scale of every distance ratio (Prompt 6 on). */
+  originalDistance: Num;
   notProven: string | null;
 }
 
@@ -57,9 +62,11 @@ function evaluation(value: unknown): EvaluationView | null {
   return r ? { testAccuracy: num(r.test_accuracy), targetAccuracy: num(r.target_accuracy) } : null;
 }
 
-function cost(value: unknown): CostView | null {
+export function cost(value: unknown): CostView | null {
   const r = record(value);
-  return r ? { wallSeconds: num(r.wall_seconds), rounds: num(r.rounds), bytesCommunicated: num(r.bytes_communicated) } : null;
+  return r
+    ? { wallSeconds: num(r.wall_seconds), rounds: num(r.rounds), bytesCommunicated: num(r.bytes_communicated), storageBytes: num(r.storage_bytes) }
+    : null;
 }
 
 function attempt(value: Record<string, unknown>): AttemptView {
@@ -91,6 +98,8 @@ export function readOutcome(result: Record<string, unknown>): OutcomeView {
     original: evaluation(result.original),
     reference: evaluation(result.reference),
     totalCost: cost(result.total_cost),
+    referenceCost: cost(result.reference_cost),
+    originalDistance: num(result.original_distance),
     notProven: typeof result.not_proven === "string" ? result.not_proven : null,
   };
 }
@@ -101,6 +110,14 @@ export function points(delta: Num): string {
   const value = Math.abs(delta * 100).toFixed(1);
   if (value === "0.0") return "±0.0 pts";
   return `${delta > 0 ? "+" : "−"}${value} pts`;
+}
+
+/** Bytes as "1.8 MB" / "910 KB" (decimal units). */
+export function formatBytes(value: Num): string {
+  if (value === null) return "—";
+  if (value >= 1e6) return `${(value / 1e6).toFixed(1)} MB`;
+  if (value >= 1e3) return `${(value / 1e3).toFixed(0)} KB`;
+  return `${value} B`;
 }
 
 /** "12.4 s · 3 rounds · 1.8 MB": only the parts that were measured. */

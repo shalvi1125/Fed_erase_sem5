@@ -22,9 +22,15 @@ def list_audit_entries(
     db: DbDep,
     before_id: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    target_id: Annotated[
+        list[str] | None,
+        Query(max_length=20, description="Only entries about these targets (ids, any type)."),
+    ] = None,
 ) -> list[AuditEntryOut]:
     """Entries newest first; hospital users see only entries of their own tenant."""
     query = select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)
+    if target_id:
+        query = query.where(AuditLog.target_id.in_([t[:100] for t in target_id]))
     if principal.tenant is not None:
         query = query.where(AuditLog.tenant_id == principal.tenant)
     if before_id is not None:

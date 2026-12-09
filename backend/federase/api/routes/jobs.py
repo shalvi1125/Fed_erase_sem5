@@ -28,7 +28,7 @@ from federase.db.models import Job, JobEvent, User
 from federase.db.session import SessionFactory
 from federase.jobs.queue import SchedulingError, enqueue_training
 
-__all__ = ["router"]
+__all__ = ["router", "visible_jobs"]
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -37,7 +37,8 @@ HEARTBEAT_SECONDS: Final = 15.0
 PAGE: Final = 500
 
 
-def _visible_jobs(principal: Principal) -> Select[Job]:
+def visible_jobs(principal: Principal) -> Select[Job]:
+    """Jobs the caller may see: platform-wide jobs, and unlearn jobs of its own hospital."""
     query = select(Job)
     if principal.tenant is not None:
         query = query.where(or_(Job.hospital_id.is_(None), Job.hospital_id == principal.tenant))
@@ -80,14 +81,14 @@ def list_jobs(
     principal: CurrentUser, db: DbDep, limit: Annotated[int, Query(ge=1, le=200)] = 50
 ) -> list[JobOut]:
     """Visible jobs, newest first."""
-    rows = db.scalars(_visible_jobs(principal).order_by(Job.created_at.desc()).limit(limit))
+    rows = db.scalars(visible_jobs(principal).order_by(Job.created_at.desc()).limit(limit))
     return [JobOut.model_validate(row) for row in rows]
 
 
 @router.get("/{job_id}")
 def get_job(job_id: uuid.UUID, principal: CurrentUser, db: DbDep) -> JobOut:
     """One job (404 if it belongs to another hospital)."""
-    row = db.scalar(_visible_jobs(principal).where(Job.id == job_id))
+    row = db.scalar(visible_jobs(principal).where(Job.id == job_id))
     if row is None:
         raise not_found("job")
     return JobOut.model_validate(row)
@@ -101,7 +102,7 @@ def event_history(
     after: Annotated[int, Query(ge=0)] = 0,
 ) -> list[JobEventOut]:
     """Up to 500 visible events with ``id > after``, in order (page with the last id)."""
-    if db.scalar(_visible_jobs(principal).where(Job.id == job_id)) is None:
+    if db.scalar(visible_jobs(principal).where(Job.id == job_id)) is None:
         raise not_found("job")
     return [_envelope(row) for row in db.scalars(_visible_events(principal, job_id, after))]
 
@@ -111,7 +112,7 @@ def _authorize_stream(
 ) -> Principal:
     with factory() as db:
         principal = get_principal(request, settings, db)
-        if db.scalar(_visible_jobs(principal).where(Job.id == job_id)) is None:
+        if db.scalar(visible_jobs(principal).where(Job.id == job_id)) is None:
             raise not_found("job")
     return principal
 

@@ -97,20 +97,29 @@ def _fresh(model_factory: ModelFactory, state: Mapping[str, Tensor]) -> nn.Modul
     return model
 
 
+RoundStart = Callable[[int, tuple[str, ...]], None]
+
+
 def retrain_without(
-    target: str, setup: FedAvgSetup, *, initial_checkpoint: Path, model_factory: ModelFactory
+    target: str,
+    setup: FedAvgSetup,
+    *,
+    initial_checkpoint: Path,
+    model_factory: ModelFactory,
+    on_round_start: RoundStart | None = None,
 ) -> UnlearnedModel:
     """(a) Full retrain: FedAvg from the same ``w_0``, seeds and partitions, minus ``target``.
 
     The target client object is removed from the setup before training starts,
     so its data is never accessed. Normalisation is recomputed from the
     remaining founding clients (unchanged when the target joined late).
+    ``on_round_start(round, participants)`` reports progress (it changes nothing).
     """
     started = time.perf_counter()
     initial = load_checkpoint(initial_checkpoint)
     remaining = setup.without(target, renormalize=True)
     model = _fresh(model_factory, initial.state_dict)
-    run_fedavg(model, remaining, validate=False)
+    run_fedavg(model, remaining, validate=False, on_round_start=on_round_start)
     per_model = model_bytes(initial.state_dict)
     return UnlearnedModel(
         method="retrain",
@@ -167,13 +176,19 @@ def subtract_contributions(
 
 
 def rollback_and_continue(
-    target: str, setup: FedAvgSetup, *, checkpoint_dir: Path, model_factory: ModelFactory
+    target: str,
+    setup: FedAvgSetup,
+    *,
+    checkpoint_dir: Path,
+    model_factory: ModelFactory,
+    on_round_start: RoundStart | None = None,
 ) -> UnlearnedModel:
     """(c) Roll back to before ``target`` joined, then continue FedAvg without it.
 
     The restored weights are verified (file and content SHA-256) and their
     content hash is reported, so the exact rollback point is auditable.
     Normalisation is kept: the checkpoint was trained with it.
+    ``on_round_start(round, participants)`` reports progress (it changes nothing).
     """
     started = time.perf_counter()
     rollback_round = setup.join_round(target) - 1
@@ -182,7 +197,13 @@ def rollback_and_continue(
     model = _fresh(model_factory, loaded.state_dict)
     restored_sha256 = state_dict_sha256(model.state_dict())
     remaining = setup.without(target, renormalize=False)
-    run_fedavg(model, remaining, start_round=rollback_round + 1, validate=False)
+    run_fedavg(
+        model,
+        remaining,
+        start_round=rollback_round + 1,
+        validate=False,
+        on_round_start=on_round_start,
+    )
     return UnlearnedModel(
         method="rollback",
         model=model,

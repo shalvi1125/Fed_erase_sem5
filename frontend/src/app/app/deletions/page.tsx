@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -193,6 +194,13 @@ function DeletionCard({ request, role }: { request: Deletion; role: string }) {
         </div>
       ) : null}
 
+      {request.unlearn_job_id ? (
+        <p className="mt-3 text-[13px]">
+          <Link href={`/unlearning/${request.unlearn_job_id}`} className="text-glow-300 hover:text-glow-100">
+            {request.status === "approved" ? "Watch the unlearning live in the Theater →" : "Replay the unlearning in the Theater →"}
+          </Link>
+        </p>
+      ) : null}
       {request.result ? <Outcome result={request.result} /> : null}
     </li>
   );

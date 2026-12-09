@@ -6,17 +6,18 @@ import { canOpen, navFor } from "./roles";
 const labels = (role: string) => navFor(role).map((item) => item.label);
 
 describe("role-aware navigation", () => {
-  it("shows Audit to platform roles and Admin to platform admins only", () => {
+  it("shows Audit to every role (hospital admins see their own trail) and Admin to platform admins only", () => {
     expect(labels("platform_admin")).toEqual(["Overview", "Models", "Jobs", "Deletions", "Audit", "Admin"]);
     expect(labels("auditor")).toEqual(["Overview", "Models", "Jobs", "Deletions", "Audit"]);
-    expect(labels("hospital_admin")).toEqual(["Overview", "Models", "Jobs", "Deletions"]);
+    expect(labels("hospital_admin")).toEqual(["Overview", "Models", "Jobs", "Deletions", "Audit"]);
     expect(labels("somebody")).toEqual([]);
   });
 
   it("guards nested paths by their section", () => {
     expect(canOpen("hospital_admin", "/app/deletions")).toBe(true);
     expect(canOpen("hospital_admin", "/app/admin")).toBe(false);
-    expect(canOpen("hospital_admin", "/app/audit")).toBe(false);
+    expect(canOpen("hospital_admin", "/app/audit")).toBe(true);
+    for (const role of ["platform_admin", "hospital_admin", "auditor"]) expect(canOpen(role, "/unlearning/abc")).toBe(true);
     expect(canOpen("auditor", "/app/audit")).toBe(true);
     expect(canOpen("auditor", "/app/admin/anything")).toBe(false);
     expect(canOpen("platform_admin", "/app/admin")).toBe(true);

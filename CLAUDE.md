@@ -89,7 +89,8 @@ limit hits `run_baselines`: its deepest file is ~105 chars below the repo root
 the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short path.
 Frontend (from `frontend/`, Node 22): `npm ci`, `cp .env.example .env.local`, `npm run
 dev` (API on :8000 first), `npm run check` (API types vs `docs/openapi.json`, tsc,
-eslint, vitest), `npm run build`; `npm run gen:api` after `export-openapi`.
+eslint, vitest), `npm run build`; `npm run gen:api` after `export-openapi`; `npm run e2e` (needs a running
+stack and the `E2E_*` accounts, see `frontend/e2e/README.md`).
 
 ## Where things live
 - Settings + experiment YAML schema + config hash + paths: `federase/core/config.py`
@@ -142,6 +143,12 @@ eslint, vitest), `npm run build`; `npm run gen:api` after `export-openapi`.
   chrome (nav, meter, rail, hint) `components/chrome/`; auth screens + step-up modal
   `components/auth/`; app shell + pages `components/app/`, `app/app/`. Style
   reference: `docs/design-reference/README.md` (frames stay local, git-ignored).
+- Unlearning Theater: API `api/routes/unlearning.py` (snapshot + report) and
+  `api/schemas/theater.py`; live distance probe `ml/unlearning/probe.py`. Frontend:
+  timeline/reducer/derive/fingerprint/playback hook `lib/theater/`, fetch-based SSE
+  `lib/api/sse.ts`, page `app/unlearning/[jobId]/`, UI `components/theater/` (scene,
+  2D waffle, stepper, panels, charts, controls). Role dashboards
+  `components/dashboards/`. E2E (Playwright, real stack) `frontend/e2e/`.
 
 ## Conventions
 - Dependency pins: lower bound = verified version; upper = next major (next minor for
@@ -169,6 +176,9 @@ eslint, vitest), `npm run build`; `npm run gen:api` after `export-openapi`.
   (`append_audit`); auth failures are audited too, so commit before raising.
 - Schema changes need an Alembic revision (`test_db_schema` compares models with the
   migrated DB). Tests needing a privileged DB (tamper) make their own scratch DB.
+- Theater: the scene is a pure function of the reducer state; never animate or show a
+  step without its recorded event. Identity colours are `--color-series-*` (validated
+  palette), always with labels.
 - Frontend: no mock data anywhere (only `src/test/` fakes fetch). Every screen has
   loading, empty and error states. The access token never touches storage; the
   refresh cookie is SameSite=Strict, so app and API must be same-site. Client-only
@@ -214,3 +224,11 @@ eslint, vitest), `npm run build`; `npm run gen:api` after `export-openapi`.
   verify/enrol (QR), invite accept, session-expired, step-up modal; role-aware app
   shell (overview, models, jobs, deletions, audit, admin) with the MedMNIST banner;
   types from OpenAPI; vitest suite; frontend CI workflow.
+- Prompt 6 (Theater + dashboards): new real events (`reference.round/ready`,
+  `verify.baseline`, `rollback.round`; per-step/round distance to the reference and
+  per-layer norms), training cost in results, `GET /jobs/{id}/theater` (pseudonymous
+  peers for hospital admins, step-up evidence from the audit log, audited event
+  integrity) and `/report`; audit `target_id` filter. `/unlearning/[jobId]` Theater:
+  one reducer over snapshot + events for live (SSE) and replay (play/pause/scrub/
+  speed), lazy R3F scene + 2D/stepper fallback; role dashboards with the comparison
+  table; hospital admins see their own audit trail; Playwright e2e on a real deletion.

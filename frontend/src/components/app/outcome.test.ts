@@ -76,8 +76,8 @@ describe("formatting", () => {
   });
 
   it("lists only the measured cost parts", () => {
-    expect(describeCost({ wallSeconds: 12.34, rounds: 1, bytesCommunicated: 2_500_000 })).toBe("12.3 s · 1 round · 2.5 MB");
-    expect(describeCost({ wallSeconds: null, rounds: 3, bytesCommunicated: null })).toBe("3 rounds");
+    expect(describeCost({ wallSeconds: 12.34, rounds: 1, bytesCommunicated: 2_500_000, storageBytes: null })).toBe("12.3 s · 1 round · 2.5 MB");
+    expect(describeCost({ wallSeconds: null, rounds: 3, bytesCommunicated: null, storageBytes: null })).toBe("3 rounds");
     expect(describeCost(null)).toBe("—");
   });
 });

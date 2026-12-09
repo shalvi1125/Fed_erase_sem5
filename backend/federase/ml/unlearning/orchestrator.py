@@ -35,6 +35,7 @@ from federase.ml.unlearning.baselines import (
 )
 from federase.ml.unlearning.fed_erase import FedEraseSettings, fed_erase
 from federase.ml.unlearning.metrics import Evaluator, ModelEvaluation, parameter_distance
+from federase.ml.unlearning.probe import DistanceProbe
 from federase.ml.unlearning.repair import RepairSettings, repair
 from federase.ml.unlearning.verification import (
     VerificationResult,
@@ -204,6 +205,7 @@ def _run_rung(
     reference: UnlearnedModel,
     previous: UnlearnedModel | None,
     emitter: EventEmitter,
+    probe: DistanceProbe | None = None,
 ) -> UnlearnedModel:
     setup, target = ctx.setup, ctx.target
     if decision.strategy == "fed_erase":
@@ -219,6 +221,7 @@ def _run_rung(
             repair_rounds=decision.repair_rounds,
             compress=decision.compress,
             emitter=emitter,
+            probe=probe,
         )
     if decision.strategy == "extra_repair":
         if previous is None:
@@ -237,6 +240,7 @@ def _run_rung(
             emitter=emitter,
             label="extra_repair",
             per_model_bytes=model_bytes(model.state_dict()),
+            probe=probe,
         )
         cost = UnlearningCost(
             time.perf_counter() - started, result.rounds_run, result.bytes_communicated, 0
@@ -245,8 +249,25 @@ def _run_rung(
             "extra_repair", model, previous.normalization, cost, {"repair": result.to_dict()}
         )
     if decision.strategy == "rollback":
+        rollback_round = setup.join_round(target) - 1
+
+        def rollback_progress(round_index: int, participants: tuple[str, ...]) -> None:
+            emitter.emit(
+                "rollback.round",
+                {
+                    "round": round_index,
+                    "last_round": setup.rounds,
+                    "rollback_round": rollback_round,
+                    "clients": list(participants),
+                },
+            )
+
         return rollback_and_continue(
-            target, setup, checkpoint_dir=ctx.checkpoint_dir, model_factory=ctx.model_factory
+            target,
+            setup,
+            checkpoint_dir=ctx.checkpoint_dir,
+            model_factory=ctx.model_factory,
+            on_round_start=rollback_progress,
         )
     if decision.strategy == "retrain":
         # Identical to the deterministic retrain computed for verification; reused, with its cost.
@@ -302,6 +323,16 @@ def run_ladder(
     original_eval = evaluator(original_model, ctx.setup.normalization)
     reference_eval = evaluator(reference.model, reference.normalization)
     original_distance = parameter_distance(original_eval.state, reference_eval.state)
+    emitter.emit(
+        "verify.baseline",
+        {
+            "original": original_eval.to_dict(),
+            "reference": reference_eval.to_dict(),
+            "original_distance": original_distance,
+            "thresholds": policy.verification.model_dump(mode="json"),
+        },
+    )
+    probe = DistanceProbe(reference_eval.state, original_distance)
     remaining = ctx.remaining_ids
     conds = conditions(profiles, remaining)
     per_model = model_bytes(final.state_dict)
@@ -341,7 +372,13 @@ def run_ladder(
             {"attempt": index, **decision.to_dict(), "conditions": conds.to_dict()},
         )
         result = _run_rung(
-            decision, ctx, policy=policy, reference=reference, previous=previous, emitter=emitter
+            decision,
+            ctx,
+            policy=policy,
+            reference=reference,
+            previous=previous,
+            emitter=emitter,
+            probe=probe,
         )
         parent = versions[-1].version if decision.strategy == "extra_repair" else 0
         number = len(versions)

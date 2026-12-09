@@ -104,6 +104,8 @@ const STATUS_TONE: Record<string, keyof typeof TONES> = {
   rejected: "bad",
   failed: "bad",
   superseded: "muted",
+  erased: "ok",
+  stored: "info",
 };
 
 export function StatusPill({ status }: { status: string }) {
@@ -111,10 +113,11 @@ export function StatusPill({ status }: { status: string }) {
   return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11.5px] capitalize ${tone}`}>{status.replace(/_/g, " ")}</span>;
 }
 
-export function Table({ head, children, label }: { head: string[]; children: ReactNode; label: string }) {
+/** A data table; `compact` drops the minimum width for half-width panels (cells wrap instead of scrolling). */
+export function Table({ head, children, label, compact = false }: { head: string[]; children: ReactNode; label: string; compact?: boolean }) {
   return (
     <div className="-mx-1 overflow-x-auto">
-      <table className="w-full min-w-[560px] border-separate border-spacing-0 text-left text-[13px]" aria-label={label}>
+      <table className={`w-full ${compact ? "" : "min-w-[560px]"} border-separate border-spacing-0 text-left text-[13px]`} aria-label={label}>
         <thead>
           <tr>
             {head.map((cell) => (

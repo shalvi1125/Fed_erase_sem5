@@ -112,8 +112,12 @@ Other defaults:
   `id` is a per-job sequence number. Types:
   - `job.queued|started|succeeded|failed`;
   - `fl.round_started`, `fl.client_update`, `fl.round_aggregated`;
-  - `policy.decided`, `unlearn.influence_loaded`, `unlearn.step`, `repair.round`,
-    `verify.metrics`, `escalation.triggered`, `model.version_created`.
+  - `reference.round`, `reference.ready` (the verification reference being retrained),
+    `verify.baseline` (original and reference evaluations, thresholds);
+  - `policy.decided`, `unlearn.influence_loaded` (with per-layer-group norms),
+    `unlearn.step` and `repair.round` (each with the measured distance to the
+    reference), `rollback.round`, `verify.metrics`, `escalation.triggered`,
+    `model.version_created`.
 - **Ordering:** one job has one writer, and each event is committed before the next,
   so `id` is gap-free and in commit order. `GET /jobs/{id}/events` is SSE. Reconnect
   with `Last-Event-ID: n` and you receive exactly the events after `n`; the stream
@@ -123,6 +127,22 @@ Other defaults:
   reconnect gets the rest with no gap and no duplicate.
 - **Auth for SSE:** the stream uses bearer auth (the frontend reads it with `fetch`
   streaming), which is checked when the stream opens.
+
+## Unlearning Theater endpoints
+
+- `GET /jobs/{id}/theater` (unlearn jobs the caller can see; otherwise 404): the
+  records the Theater needs besides the events: the deletion request's workflow
+  (who and when, plus the step-up that preceded submission and decision, taken from
+  the audit log), participants with their measured influence share (sum of recorded
+  weighted update norms), the withdrawing hospital's per-round records, model
+  versions, and audit entries for the job, request and versions. For each audited
+  event milestone it reports whether the stored event payload still matches the
+  hash in the audit log. A hospital admin sees other hospitals only as
+  "Other hospital N" with their share.
+- `GET /jobs/{id}/report`: the job's HTML report, rendered from its results file
+  (path checked to stay inside the experiments directory), served with a strict CSP
+  (`default-src 'none'`); the frontend shows it in a sandboxed iframe.
+- `GET /audit?target_id=...` (repeatable, up to 20) filters entries by target.
 
 ## Deletion workflow
 

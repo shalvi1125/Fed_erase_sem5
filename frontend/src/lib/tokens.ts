@@ -24,3 +24,12 @@ export function scenePalette() {
 }
 
 export type ScenePalette = ReturnType<typeof scenePalette>;
+
+/** Hospital identity colours (fixed order; index = participant order). */
+export function seriesColors(): string[] {
+  return [
+    readToken("--color-series-1", "#4f8bff"),
+    readToken("--color-series-2", "#22b5a4"),
+    readToken("--color-series-3", "#a978f5"),
+  ];
+}

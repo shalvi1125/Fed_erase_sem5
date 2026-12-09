@@ -23,6 +23,7 @@ from federase.db.session import SessionFactory, transaction
 from federase.jobs.events import DbEventEmitter
 from federase.jobs.training import MAX_RECONSTRUCTION_ERROR, load_training_config, promote
 from federase.ml.experiment import recorded_run
+from federase.ml.federated.fedavg import FedAvgSetup
 from federase.ml.unlearning.baselines import retrain_without
 from federase.ml.unlearning.orchestrator import LadderResult, run_ladder
 from federase.ml.unlearning.runner import (
@@ -58,6 +59,16 @@ def _summary(ladder: LadderResult) -> dict[str, Any]:
         "reference": data["reference"],
         "total_cost": data["total_cost"],
         "not_proven": NOT_PROVEN,
+    }
+
+
+def _target_record(setup: FedAvgSetup, slug: str) -> dict[str, Any]:
+    """Who is removed, from which round, with how many training samples (for the report)."""
+    client = next(c for c in setup.clients if c.client_id == slug)
+    return {
+        "client_id": slug,
+        "join_round": setup.join_round(slug),
+        "train_samples": client.num_samples,
     }
 
 
@@ -129,11 +140,32 @@ def run_unlearn_job(
         if original.reconstruction_error > MAX_RECONSTRUCTION_ERROR:
             raise ValueError("stored contributions no longer reconstruct the trained model")
         ctx = original.context(run.run_id)
+        run.results["target"] = _target_record(ctx.setup, slug)
+
+        def reference_progress(round_index: int, participants: tuple[str, ...]) -> None:
+            emitter.emit(
+                "reference.round",
+                {
+                    "round": round_index,
+                    "last_round": ctx.setup.rounds,
+                    "clients": list(participants),
+                },
+            )
+
         reference = retrain_without(
             ctx.target,
             ctx.setup,
             initial_checkpoint=original.original_dir / "round_000.json",
             model_factory=ctx.model_factory,
+            on_round_start=reference_progress,
+        )
+        emitter.emit(
+            "reference.ready",
+            {
+                "method": "retrain",
+                "clients": list(reference.details["clients"]),
+                "cost": reference.cost.to_dict(),
+            },
         )
         save_unlearned(run, reference, ctx.target)
         ladder = run_ladder(
@@ -153,7 +185,13 @@ def run_unlearn_job(
         run.results["not_proven"] = NOT_PROVEN
         run_id, results_path = run.run_id, run.rel(run.results_path)
 
-    summary = {**_summary(ladder), "run_id": run_id, "results": results_path}
+    summary = {
+        **_summary(ladder),
+        "run_id": run_id,
+        "results": results_path,
+        "reference_cost": reference.cost.to_dict(),
+        "original_distance": ladder.original_distance,
+    }
     summary["canary_metrics"] = (
         "measured (target carries the canaries)"
         if original.canary_target

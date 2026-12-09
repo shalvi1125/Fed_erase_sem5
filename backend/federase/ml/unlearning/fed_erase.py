@@ -15,6 +15,7 @@ The target's data (train or validation) is never read. See
 docs/fed_erase_method.md for why this is an approximation.
 """
 
+import math
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ from federase.ml.unlearning.baselines import (
     checkpoint_bytes,
     model_bytes,
 )
+from federase.ml.unlearning.probe import DistanceProbe
 from federase.ml.unlearning.repair import RepairSettings, repair, validation_accuracy
 
 __all__ = [
@@ -47,6 +49,7 @@ __all__ = [
     "apply_scales",
     "calibrate",
     "fed_erase",
+    "group_norms",
     "layer_groups",
 ]
 
@@ -112,6 +115,17 @@ def apply_scales(
     return {key: out.get(key, value.clone()) for key, value in final.items()}
 
 
+def group_norms(final: Mapping[str, Tensor], delta: Mapping[str, Tensor]) -> list[dict[str, Any]]:
+    """L2 norm of ``delta`` per layer group, in line-search order (groups with a delta)."""
+    out = []
+    for group, keys in layer_groups(final):
+        present = [key for key in keys if key in delta]
+        if present:
+            norm = math.sqrt(sum(float(delta[key].double().square().sum()) for key in present))
+            out.append({"name": group, "l2_norm": norm})
+    return out
+
+
 @dataclass(frozen=True)
 class Calibration:
     """Chosen per-layer scales, the line-search trace and the resulting weights."""
@@ -132,10 +146,13 @@ def calibrate(
     settings: FedEraseSettings,
     score: Callable[[Mapping[str, Tensor]], float],
     emitter: EventEmitter,
+    probe: DistanceProbe | None = None,
 ) -> Calibration:
     """Greedy per-layer line search (see the module docstring).
 
-    ``score`` must use only the remaining hospitals' validation data.
+    ``score`` must use only the remaining hospitals' validation data. With a
+    ``probe``, each ``unlearn.step`` event also reports the distance of the
+    weights chosen so far to the retrained reference.
     """
     groups = layer_groups(final)
     original = score(final)
@@ -159,12 +176,16 @@ def calibrate(
             if accuracy >= floor:
                 scales[group], current = scale, accuracy
                 break
-        step = {
+        step: dict[str, Any] = {
             "layer": group,
             "scale": scales[group],
             "val_accuracy": current,
             "evaluations": tried,
+            "val_accuracy_original": original,
+            "val_accuracy_floor": floor,
         }
+        if probe is not None:
+            step.update(probe.measure(apply_scales(final, delta, scales)))
         steps.append(step)
         emitter.emit("unlearn.step", step)
     return Calibration(
@@ -192,6 +213,7 @@ def fed_erase(
     compress: bool,
     emitter: EventEmitter,
     seed_tags: Sequence[str] = ("fed_erase",),
+    probe: DistanceProbe | None = None,
 ) -> UnlearnedModel:
     """Calibrated subtraction of ``target``'s stored deltas, then early-stopped repair.
 
@@ -208,6 +230,8 @@ def fed_erase(
         compress: Upload float16 updates during repair (from the policy).
         emitter: Receives influence, line-search and repair events.
         seed_tags: Extra parts for the repair seed (distinct per attempt).
+        probe: Optional live distance to the retrained reference, added to the
+            line-search and repair events (a measurement; it changes nothing).
     """
     started = time.perf_counter()
     final = load_checkpoint(final_checkpoint)
@@ -221,6 +245,7 @@ def fed_erase(
             "rounds": [r.round_index for r in records],
             "accumulated_delta_l2_norm": update_l2_norm(delta),
             "storage_bytes": delta_bytes,
+            "layer_groups": group_norms(final.state_dict, delta),
         },
     )
     remaining = setup.without(target, renormalize=False)
@@ -231,7 +256,7 @@ def fed_erase(
         return validation_accuracy(model, validation, remaining)
 
     calibration = calibrate(
-        final.state_dict, delta, settings=settings, score=score, emitter=emitter
+        final.state_dict, delta, settings=settings, score=score, emitter=emitter, probe=probe
     )
     model.load_state_dict(calibration.state)
     per_model = model_bytes(final.state_dict)
@@ -246,6 +271,7 @@ def fed_erase(
         emitter=emitter,
         label="fed_erase",
         per_model_bytes=per_model,
+        probe=probe,
     )
     return UnlearnedModel(
         method="fed_erase",

@@ -6,6 +6,7 @@ model as version 0 of a new lineage, which becomes the active model. Hospitals
 with a completed deletion are left out of every new training run.
 """
 
+import time
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
@@ -29,6 +30,7 @@ from federase.ml.experiment import recorded_run
 from federase.ml.federated.fedavg import ClientUpdate, RoundSummary
 from federase.ml.training.checkpoint import load_checkpoint
 from federase.ml.training.evaluator import evaluate
+from federase.ml.unlearning.baselines import communication_bytes, model_bytes
 from federase.ml.unlearning.runner import train_original
 
 __all__ = ["load_training_config", "promote", "run_training_job"]
@@ -152,6 +154,7 @@ def run_training_job(
             root=run.checkpoint_dir / "contributions",
         )
         progress = _Progress(emitter, hospitals)
+        started = time.perf_counter()
         original = train_original(
             config,
             settings,
@@ -163,6 +166,8 @@ def run_training_job(
         )
         if original.reconstruction_error > MAX_RECONSTRUCTION_ERROR:
             raise ValueError("stored contributions do not reconstruct the trained model")
+        wall_seconds = time.perf_counter() - started
+        stored = sum(f.stat().st_size for f in run.checkpoint_dir.rglob("*") if f.is_file())
         test = evaluate(
             original.model,
             original.prepared.data.test,
@@ -187,6 +192,16 @@ def run_training_job(
         "test_accuracy": test.accuracy,
         "reconstruction_max_abs_error": original.reconstruction_error,
         "model_version": 0,
+        # Measured cost of the original training (comparison with unlearning and retrain);
+        # storage = per-round checkpoints + stored client deltas that make unlearning possible.
+        "cost": {
+            "wall_seconds": wall_seconds,
+            "rounds": original.setup.rounds,
+            "bytes_communicated": communication_bytes(
+                original.setup, 1, model_bytes(final.state_dict)
+            ),
+            "storage_bytes": stored,
+        },
     }
     with transaction(factory) as session:
         version = ModelVersionRow(

@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 
 import { PageHeader, Panel, QueryView, StatusPill, Table, formatDate, shortId } from "@/components/app/ui";
 import { api, call } from "@/lib/api/client";
@@ -32,7 +33,7 @@ export default function JobsPage() {
       <Panel title="Jobs" description="Newest first, refreshed every 10 seconds.">
         <QueryView query={jobs} empty={{ title: "No jobs yet", body: "A platform admin queues federated training; approved deletion requests queue unlearning." }}>
           {(data) => (
-            <Table label="Jobs" head={["Job", "Type", "Status", "Run", "Queued", "Duration", "Error"]}>
+            <Table label="Jobs" head={["Job", "Type", "Status", "Run", "Queued", "Duration", "Error", ""]}>
               {data.map((job) => (
                 <tr key={job.id}>
                   <td className="font-mono text-[12px] text-text-muted">{shortId(job.id)}</td>
@@ -47,6 +48,13 @@ export default function JobsPage() {
                   <td className="text-text-muted">{duration(job.started_at, job.finished_at)}</td>
                   <td className="max-w-[28ch] truncate text-danger" title={job.error ?? undefined}>
                     {job.error ?? ""}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {job.type === "unlearn" ? (
+                      <Link href={`/unlearning/${job.id}`} className="text-glow-300 hover:text-glow-100">
+                        {job.status === "running" || job.status === "queued" ? "Watch live →" : "Theater →"}
+                      </Link>
+                    ) : null}
                   </td>
                 </tr>
               ))}

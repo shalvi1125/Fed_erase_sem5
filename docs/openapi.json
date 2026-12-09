@@ -904,6 +904,94 @@
         }
       }
     },
+    "/jobs/{job_id}/theater": {
+      "get": {
+        "tags": [
+          "unlearning"
+        ],
+        "summary": "Theater Snapshot",
+        "description": "DB records behind the Unlearning Theater of one unlearn job (no tensors).",
+        "operationId": "theater_snapshot",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TheaterOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}/report": {
+      "get": {
+        "tags": [
+          "unlearning"
+        ],
+        "summary": "Unlearning Report",
+        "description": "The run's HTML report, rendered from its results JSON (static, no scripts).",
+        "operationId": "unlearning_report",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The HTML report.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/deletion-requests": {
       "get": {
         "tags": [
@@ -1203,6 +1291,28 @@
               "default": 100,
               "title": "Limit"
             }
+          },
+          {
+            "name": "target_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only entries about these targets (ids, any type).",
+              "title": "Target Id"
+            },
+            "description": "Only entries about these targets (ids, any type)."
           }
         ],
         "responses": {
@@ -2541,6 +2651,488 @@
         "title": "StepUpResponse",
         "description": "Elevated token for sensitive actions; send it as X-Step-Up-Token."
       },
+      "TheaterActor": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "role"
+        ],
+        "title": "TheaterActor",
+        "description": "A user who acted on the request."
+      },
+      "TheaterAuditEntry": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ts"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "event_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Seq",
+            "description": "For audited job events: the event's seq."
+          },
+          "event_payload_matches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Payload Matches",
+            "description": "For audited job events: the stored event still hashes to the audited SHA-256."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ts",
+          "action",
+          "target_type",
+          "target_id",
+          "event_seq",
+          "event_payload_matches"
+        ],
+        "title": "TheaterAuditEntry",
+        "description": "An audit entry about the job, its request, its versions or the step-ups."
+      },
+      "TheaterOut": {
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobOut"
+          },
+          "training": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TheaterTraining"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TheaterWorkflow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "influence_measure": {
+            "type": "string",
+            "title": "Influence Measure"
+          },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/TheaterParticipant"
+            },
+            "type": "array",
+            "title": "Participants"
+          },
+          "target_rounds": {
+            "items": {
+              "$ref": "#/components/schemas/TheaterRound"
+            },
+            "type": "array",
+            "title": "Target Rounds"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ModelVersionOut"
+            },
+            "type": "array",
+            "title": "Versions"
+          },
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/TheaterAuditEntry"
+            },
+            "type": "array",
+            "title": "Audit"
+          },
+          "report_available": {
+            "type": "boolean",
+            "title": "Report Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job",
+          "training",
+          "workflow",
+          "influence_measure",
+          "participants",
+          "target_rounds",
+          "versions",
+          "audit",
+          "report_available"
+        ],
+        "title": "TheaterOut",
+        "description": "Everything the Theater shows that does not come from the event stream."
+      },
+      "TheaterParticipant": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Stable key (slug, or other-N when pseudonymous)."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "is_target": {
+            "type": "boolean",
+            "title": "Is Target"
+          },
+          "is_viewer": {
+            "type": "boolean",
+            "title": "Is Viewer",
+            "description": "The caller's own hospital."
+          },
+          "pseudonymous": {
+            "type": "boolean",
+            "title": "Pseudonymous"
+          },
+          "influence_share": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Influence Share"
+          },
+          "weighted_norm_sum": {
+            "type": "number",
+            "title": "Weighted Norm Sum"
+          },
+          "updates": {
+            "type": "integer",
+            "title": "Updates",
+            "description": "Recorded weighted updates (one per round taken part)."
+          },
+          "first_round": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Round"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "is_target",
+          "is_viewer",
+          "pseudonymous",
+          "influence_share",
+          "weighted_norm_sum",
+          "updates",
+          "first_round"
+        ],
+        "title": "TheaterParticipant",
+        "description": "One hospital of the trained federation and its measured influence share."
+      },
+      "TheaterRound": {
+        "properties": {
+          "round": {
+            "type": "integer",
+            "title": "Round"
+          },
+          "weighted_delta_l2_norm": {
+            "type": "number",
+            "title": "Weighted Delta L2 Norm"
+          },
+          "num_samples": {
+            "type": "integer",
+            "title": "Num Samples"
+          },
+          "delta_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta Size Bytes"
+          },
+          "erased_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erased At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "round",
+          "weighted_delta_l2_norm",
+          "num_samples",
+          "delta_size_bytes",
+          "erased_at"
+        ],
+        "title": "TheaterRound",
+        "description": "One recorded update of the target hospital (metadata only)."
+      },
+      "TheaterTraining": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "rounds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounds"
+          },
+          "test_accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Accuracy"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "run_id",
+          "rounds",
+          "test_accuracy",
+          "finished_at"
+        ],
+        "title": "TheaterTraining",
+        "description": "The training job whose model is being unlearned."
+      },
+      "TheaterWorkflow": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TheaterActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TheaterActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "submit_step_up_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submit Step Up At",
+            "description": "Step-up granted to the submitter within its lifetime before submission."
+          },
+          "decide_step_up_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decide Step Up At",
+            "description": "Step-up granted to the approver within its lifetime before the decision."
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "status",
+          "reason",
+          "created_at",
+          "submitted_at",
+          "decided_at",
+          "completed_at",
+          "decision_note",
+          "requested_by",
+          "decided_by",
+          "submit_step_up_at",
+          "decide_step_up_at"
+        ],
+        "title": "TheaterWorkflow",
+        "description": "The deletion request behind the job, with step-up evidence from the audit log."
+      },
       "TrainingJobCreate": {
         "properties": {
           "config": {
@@ -2670,6 +3262,10 @@
     {
       "name": "jobs",
       "description": "Training/unlearning jobs and their event streams."
+    },
+    {
+      "name": "unlearning",
+      "description": "Unlearning Theater snapshot and the HTML report."
     },
     {
       "name": "deletions",

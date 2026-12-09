@@ -26,6 +26,7 @@ fails, and records every step in a tamper-evident audit log.
 | 3 | FedErase method, resource-aware policy, verification, escalation ladder, reports | done |
 | 4 | Secure API: invitations, Argon2id + TOTP MFA, rotating refresh tokens, tenant scoping, jobs with SSE events, four-eyes deletion workflow, hash-chained audit log | done |
 | 5 | Next.js frontend: scroll-driven 3D landing page, request-access form, auth screens (login, MFA, invite, step-up), role-aware app shell | done |
+| 6 | Unlearning Theater (live + replay, 3D and 2D, driven only by recorded events and DB records) and role dashboards | done |
 
 Each later phase is built and verified before the next one starts.
 
@@ -207,6 +208,49 @@ npm run gen:api              # after `export-openapi` changes the contract
   serve both under one domain (reverse proxy) and set `FEDERASE_FRONTEND_ORIGIN`.
 - **Windows:** keep the repo path short (see the long-paths note above); `node_modules`
   paths are deep.
+
+### Unlearning Theater and dashboards
+
+`/unlearning/<jobId>` shows what an unlearning job really did, phase by phase:
+request and authorization (with step-up times from the audit log), the policy
+decision (resource signals, strategy, reason codes), the hospital's stored influence,
+layer-by-layer subtraction with the live distance to the retrained reference, repair
+rounds, verification gauges against their thresholds, escalation along the strategy
+ladder, and the result (original vs unlearned vs retrained, report, audit entries).
+
+- **A pure function of recorded data.** The page loads the job's snapshot
+  (`GET /jobs/{id}/theater`) and every event (`.../events/history`, then the SSE stream
+  while it runs) and folds them with one reducer (`src/lib/theater/reducer.ts`). A
+  step that has no event is not shown; every time shown is the recorded one.
+- **Cubes = measured influence.** The 10x10 grid is the global model; each hospital
+  owns cubes in proportion to its share of the summed recorded weighted update norms
+  (largest-remainder rounding). During subtraction, the withdrawing hospital's cubes
+  dissolve in proportion to the update energy subtracted so far (per-layer norms in
+  `unlearn.influence_loaded`). Jobs recorded before Prompt 6 lack those norms, so
+  their cubes only change when a version is promoted.
+- **Live and replay** use the same timeline: live follows the stream; replay plays,
+  pauses, scrubs and changes speed (real gaps between events, clamped to 0.35-6 s).
+  A state fingerprint makes "replay = live" checkable.
+- **Accessible fallback:** reduced motion, no WebGL or a scene error switch to a 2D
+  grid; the ordered stepper is always there, and each chart has a values table.
+- **Dashboards (`/app`)** depend on the role: hospital admins see model versions,
+  their contribution history, their deletion requests (step-up, Theater links) and
+  their audit trail; platform admins see the approval inbox, the original vs
+  unlearned vs retrained comparison (accuracy, forgetting, distance, time,
+  communication, storage), jobs, hospitals and invitations, access requests and
+  audit-chain verification; auditors see the read-only log and verification.
+- **End-to-end check:** `npm run e2e` (Playwright, installed Edge) runs a real deletion
+  against a running stack; see [frontend/e2e/README.md](frontend/e2e/README.md).
+- **Acceptance run (2026-12-10, CPU, fresh database):** Hospital C's deletion ran as
+  job `e164762a` (39 events). FedErase subtracted 96.3% of the hospital's update
+  energy over 11 layer groups, but verification failed on utility (3.16 pts drop vs a
+  2.00 threshold), forgetting (11.51 vs 5.00 pts) and distance (0.752 vs 0.500), so
+  the ladder escalated to rollback, which passed and was promoted as v2 (here it
+  matched the retrained reference exactly: test accuracy 74.4%, distance 0.000).
+  Every phase appeared live only once its event was stored (live lag 0.3-1.1 s). The
+  replay reproduced the live state fingerprint at all 9 live sync points and after a
+  fresh load; walked one entry at a time (44 positions) and played at 16x, it never
+  showed a step before its event.
 
 Known differences from the style reference (checked side by side at 1280x720): the
 enlarged cube is a lit rounded cube rather than a flat translucent diamond; the cube

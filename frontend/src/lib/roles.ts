@@ -12,7 +12,7 @@ const ALL: (AppNavItem & { roles: readonly AppRole[] })[] = [
   { label: "Models", href: "/app/models", roles: ["platform_admin", "hospital_admin", "auditor"] },
   { label: "Jobs", href: "/app/jobs", roles: ["platform_admin", "hospital_admin", "auditor"] },
   { label: "Deletions", href: "/app/deletions", roles: ["platform_admin", "hospital_admin", "auditor"] },
-  { label: "Audit", href: "/app/audit", roles: ["platform_admin", "auditor"] },
+  { label: "Audit", href: "/app/audit", roles: ["platform_admin", "hospital_admin", "auditor"] },
   { label: "Admin", href: "/app/admin", roles: ["platform_admin"] },
 ];
 

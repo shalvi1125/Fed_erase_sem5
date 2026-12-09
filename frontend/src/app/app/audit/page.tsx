@@ -1,53 +1,37 @@
 "use client";
 
-import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 
+import { VerifyChain } from "@/components/app/audit-verify";
 import { PageHeader, Panel, QueryView, Table, formatDate, shortHash, shortId } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
-import { Alert, Check, Shield } from "@/components/ui/icons";
+import { LoadingState } from "@/components/ui/states";
 import { api, call } from "@/lib/api/client";
-import { describeError } from "@/lib/api/errors";
 import { useSession } from "@/lib/hooks";
 import { canVerifyAudit, roleLabel } from "@/lib/roles";
 
 const PAGE = 100;
+/** The API accepts at most this many target ids per query. */
+const MAX_TARGETS = 20;
 
-function VerifyChain() {
-  const verify = useMutation({ mutationFn: () => call((headers) => api.GET("/audit/verify", { headers })) });
-  return (
-    <div className="flex flex-col items-end gap-2">
-      <Button variant="ghost" onClick={() => verify.mutate()} disabled={verify.isPending}>
-        <Shield size={15} /> {verify.isPending ? "Verifying…" : "Verify hash chain"}
-      </Button>
-      {verify.data ? (
-        verify.data.ok ? (
-          <p role="status" className="flex items-center gap-1.5 text-[12.5px] text-success">
-            <Check size={14} /> Chain intact: {verify.data.checked.toLocaleString()} entries checked · head {shortHash(verify.data.head_hash, 12)}
-          </p>
-        ) : (
-          <p role="alert" className="max-w-[48ch] text-right text-[12.5px] text-danger">
-            Chain broken after {verify.data.checked.toLocaleString()} entries:{" "}
-            {verify.data.first_broken ? JSON.stringify(verify.data.first_broken) : "unknown entry"}
-          </p>
-        )
-      ) : null}
-      {verify.error ? (
-        <p role="alert" className="flex items-center gap-1.5 text-[12.5px] text-danger">
-          <Alert size={14} /> {describeError(verify.error)}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-export default function AuditPage() {
+function AuditEntries() {
   const session = useSession();
   const role = session.status === "authenticated" ? session.user.role : "";
+  const params = useSearchParams();
+  const targets = params.getAll("target").filter(Boolean).slice(0, MAX_TARGETS);
   const entries = useInfiniteQuery({
-    queryKey: ["audit"],
+    queryKey: ["audit", targets],
     initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam }) =>
-      call((headers) => api.GET("/audit", { params: { query: { limit: PAGE, ...(pageParam ? { before_id: pageParam } : {}) } }, headers })),
+      call((headers) =>
+        api.GET("/audit", {
+          params: { query: { limit: PAGE, ...(pageParam ? { before_id: pageParam } : {}), ...(targets.length ? { target_id: targets } : {}) } },
+          headers,
+        }),
+      ),
     getNextPageParam: (last) => (last.length === PAGE ? last[last.length - 1]?.id : undefined),
   });
   const rows = entries.data?.pages.flat();
@@ -62,10 +46,26 @@ export default function AuditPage() {
         description="Each entry stores the SHA-256 of its payload and of the previous entry, so any edit or deletion breaks the chain. The database also blocks updates and deletes."
         actions={canVerifyAudit(role) ? <VerifyChain /> : null}
       />
-      <Panel title="Entries" description={`Newest first. Visible to you as ${roleLabel(role)}${role === "hospital_admin" ? " (your hospital only)" : ""}.`}>
+      <Panel
+        title="Entries"
+        description={`Newest first. Visible to you as ${roleLabel(role)}${role === "hospital_admin" ? " (your hospital only)" : ""}.`}
+        actions={
+          targets.length ? (
+            <span className="flex items-center gap-2 text-[12.5px] text-text-muted">
+              Filtered to {targets.length} record{targets.length === 1 ? "" : "s"}
+              <Link href="/app/audit" className="text-glow-300 hover:text-glow-100">
+                Show all
+              </Link>
+            </span>
+          ) : null
+        }
+      >
         <QueryView
           query={{ isPending: entries.isPending, isError: entries.isError, error: entries.error, data: rows, refetch: entries.refetch }}
-          empty={{ title: "No audit entries yet" }}
+          empty={{
+            title: targets.length ? "No entries for these records" : "No audit entries yet",
+            body: targets.length ? "Nothing you can see was recorded for them." : "Sign-ins, invitations, jobs and deletions are recorded here as they happen.",
+          }}
         >
           {(data) => (
             <>
@@ -97,5 +97,13 @@ export default function AuditPage() {
         </QueryView>
       </Panel>
     </>
+  );
+}
+
+export default function AuditPage() {
+  return (
+    <Suspense fallback={<LoadingState rows={6} />}>
+      <AuditEntries />
+    </Suspense>
   );
 }

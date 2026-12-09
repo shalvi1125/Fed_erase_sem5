@@ -468,6 +468,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/theater": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Theater Snapshot
+         * @description DB records behind the Unlearning Theater of one unlearn job (no tensors).
+         */
+        get: operations["theater_snapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unlearning Report
+         * @description The run's HTML report, rendered from its results JSON (static, no scripts).
+         */
+        get: operations["unlearning_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/deletion-requests": {
         parameters: {
             query?: never;
@@ -1164,6 +1204,174 @@ export interface components {
             step_up_token: string;
             /** Expires In */
             expires_in: number;
+        };
+        /**
+         * TheaterActor
+         * @description A user who acted on the request.
+         */
+        TheaterActor: {
+            /** Email */
+            email: string;
+            /** Role */
+            role: string;
+        };
+        /**
+         * TheaterAuditEntry
+         * @description An audit entry about the job, its request, its versions or the step-ups.
+         */
+        TheaterAuditEntry: {
+            /** Id */
+            id: number;
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /** Action */
+            action: string;
+            /** Target Type */
+            target_type: string | null;
+            /** Target Id */
+            target_id: string | null;
+            /**
+             * Event Seq
+             * @description For audited job events: the event's seq.
+             */
+            event_seq: number | null;
+            /**
+             * Event Payload Matches
+             * @description For audited job events: the stored event still hashes to the audited SHA-256.
+             */
+            event_payload_matches: boolean | null;
+        };
+        /**
+         * TheaterOut
+         * @description Everything the Theater shows that does not come from the event stream.
+         */
+        TheaterOut: {
+            job: components["schemas"]["JobOut"];
+            training: components["schemas"]["TheaterTraining"] | null;
+            workflow: components["schemas"]["TheaterWorkflow"] | null;
+            /** Influence Measure */
+            influence_measure: string;
+            /** Participants */
+            participants: components["schemas"]["TheaterParticipant"][];
+            /** Target Rounds */
+            target_rounds: components["schemas"]["TheaterRound"][];
+            /** Versions */
+            versions: components["schemas"]["ModelVersionOut"][];
+            /** Audit */
+            audit: components["schemas"]["TheaterAuditEntry"][];
+            /** Report Available */
+            report_available: boolean;
+        };
+        /**
+         * TheaterParticipant
+         * @description One hospital of the trained federation and its measured influence share.
+         */
+        TheaterParticipant: {
+            /**
+             * Key
+             * @description Stable key (slug, or other-N when pseudonymous).
+             */
+            key: string;
+            /** Label */
+            label: string;
+            /** Is Target */
+            is_target: boolean;
+            /**
+             * Is Viewer
+             * @description The caller's own hospital.
+             */
+            is_viewer: boolean;
+            /** Pseudonymous */
+            pseudonymous: boolean;
+            /** Influence Share */
+            influence_share: number;
+            /** Weighted Norm Sum */
+            weighted_norm_sum: number;
+            /**
+             * Updates
+             * @description Recorded weighted updates (one per round taken part).
+             */
+            updates: number;
+            /** First Round */
+            first_round: number | null;
+        };
+        /**
+         * TheaterRound
+         * @description One recorded update of the target hospital (metadata only).
+         */
+        TheaterRound: {
+            /** Round */
+            round: number;
+            /** Weighted Delta L2 Norm */
+            weighted_delta_l2_norm: number;
+            /** Num Samples */
+            num_samples: number;
+            /** Delta Size Bytes */
+            delta_size_bytes: number | null;
+            /** Erased At */
+            erased_at: string | null;
+        };
+        /**
+         * TheaterTraining
+         * @description The training job whose model is being unlearned.
+         */
+        TheaterTraining: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Rounds */
+            rounds: number | null;
+            /** Test Accuracy */
+            test_accuracy: number | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /**
+         * TheaterWorkflow
+         * @description The deletion request behind the job, with step-up evidence from the audit log.
+         */
+        TheaterWorkflow: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Status */
+            status: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Completed At */
+            completed_at: string | null;
+            /** Decision Note */
+            decision_note: string | null;
+            requested_by: components["schemas"]["TheaterActor"] | null;
+            decided_by: components["schemas"]["TheaterActor"] | null;
+            /**
+             * Submit Step Up At
+             * @description Step-up granted to the submitter within its lifetime before submission.
+             */
+            submit_step_up_at: string | null;
+            /**
+             * Decide Step Up At
+             * @description Step-up granted to the approver within its lifetime before the decision.
+             */
+            decide_step_up_at: string | null;
         };
         /**
          * TrainingJobCreate
@@ -1890,6 +2098,68 @@ export interface operations {
             };
         };
     };
+    theater_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TheaterOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlearning_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The HTML report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_deletion_requests: {
         parameters: {
             query?: never;
@@ -2080,6 +2350,8 @@ export interface operations {
             query?: {
                 before_id?: number | null;
                 limit?: number;
+                /** @description Only entries about these targets (ids, any type). */
+                target_id?: string[] | null;
             };
             header?: never;
             path?: never;

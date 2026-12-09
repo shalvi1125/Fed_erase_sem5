@@ -73,6 +73,8 @@ PROBES = [
     _p("GET", "/jobs/{job_id}", 404),
     _p("GET", "/jobs/{job_id}/events/history", 404),
     _p("GET", "/jobs/{job_id}/events", 404),
+    _p("GET", "/jobs/{job_id}/theater", 404),
+    _p("GET", "/jobs/{job_id}/report", 404),
     _p("POST", "/deletion-requests", 201, body={"reason": "own hospital only"}),
     _p("GET", "/deletion-requests", 200),
     _p("GET", "/deletion-requests/{request_id}", 404),

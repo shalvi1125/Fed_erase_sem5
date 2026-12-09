@@ -252,9 +252,20 @@ def test_passing_rung_is_promoted_and_original_is_untouched(tmp_path: Path) -> N
     rounds_run = attempt.details["repair"]["rounds_run"]
     assert attempt.cost.bytes_communicated == rounds_run * 2 * (per_model + per_model // 2)
     types = [e.type for e in emitter.events]
-    assert types[:2] == ["policy.decided", "unlearn.influence_loaded"]
+    assert types[:3] == ["verify.baseline", "policy.decided", "unlearn.influence_loaded"]
     assert types[-2:] == ["model.version_created", "verify.metrics"]
-    assert "unlearn.step" in types
+    steps = emitter.of_type("unlearn.step")
+    assert steps
+    assert all(step.payload["distance_ratio"] is not None for step in steps)
+    loaded = emitter.of_type("unlearn.influence_loaded")[0].payload
+    assert [g["name"] for g in loaded["layer_groups"]] == [s.payload["layer"] for s in steps]
+    # The live distance after the attempt's last update is the ratio verification reports.
+    last = [e for e in emitter.events if e.type in ("unlearn.step", "repair.round")][-1]
+    verified = emitter.of_type("verify.metrics")[-1].payload["distance_ratio"]
+    assert last.payload["distance_ratio"] == pytest.approx(verified, rel=1e-9)
+    baseline = emitter.of_type("verify.baseline")[0].payload
+    assert baseline["original_distance"] > 0
+    assert set(baseline["thresholds"]) >= {"max_utility_drop", "max_distance_ratio"}
 
 
 def test_forced_failure_walks_the_ladder_and_promotes_nothing(tmp_path: Path) -> None:
@@ -287,6 +298,11 @@ def test_forced_failure_walks_the_ladder_and_promotes_nothing(tmp_path: Path) ->
         ("retrain", None),
     ]
     assert len(emitter.of_type("model.version_created")) == 4
+    rollback_rounds = [e.payload for e in emitter.of_type("rollback.round")]
+    assert rollback_rounds, "rollback reports its rounds"
+    first = rollback_rounds[0]["rollback_round"] + 1
+    assert [r["round"] for r in rollback_rounds] == list(range(first, first + len(rollback_rounds)))
+    assert rollback_rounds[-1]["round"] == rollback_rounds[-1]["last_round"]
     assert result.attempts[3].details["reused_verification_reference"] is True
     assert artefacts(tmp_path) == before  # no rung modified the original artefacts
 

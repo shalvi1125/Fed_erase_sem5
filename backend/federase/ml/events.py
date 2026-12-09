@@ -16,6 +16,9 @@ from federase.core.provenance import utc_now
 __all__ = ["EVENT_TYPES", "Event", "EventEmitter", "EventType", "ListEventEmitter"]
 
 EventType = Literal[
+    "reference.round",
+    "reference.ready",
+    "verify.baseline",
     "policy.decided",
     "unlearn.influence_loaded",
     "unlearn.step",
@@ -23,6 +26,7 @@ EventType = Literal[
     "verify.metrics",
     "escalation.triggered",
     "model.version_created",
+    "rollback.round",
 ]
 EVENT_TYPES: Final[frozenset[str]] = frozenset(get_args(EventType))
 

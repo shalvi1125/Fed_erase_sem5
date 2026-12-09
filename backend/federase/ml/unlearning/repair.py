@@ -19,6 +19,7 @@ from federase.ml.datasets.medmnist_loader import Split
 from federase.ml.events import EventEmitter
 from federase.ml.federated.fedavg import FedAvgSetup, run_fedavg
 from federase.ml.training.evaluator import evaluate
+from federase.ml.unlearning.probe import DistanceProbe
 
 __all__ = ["RepairResult", "RepairSettings", "repair", "validation_accuracy"]
 
@@ -71,6 +72,7 @@ def repair(
     emitter: EventEmitter,
     label: str,
     per_model_bytes: int,
+    probe: DistanceProbe | None = None,
 ) -> RepairResult:
     """Run up to ``max_rounds`` FedAvg rounds in place on ``model``.
 
@@ -85,6 +87,7 @@ def repair(
         emitter: Receives one ``repair.round`` event per round.
         label: Which ladder rung is repairing (for events).
         per_model_bytes: Size of the model, for the communication count.
+        probe: Optional live distance to the retrained reference, added to each event.
     """
     started = time.perf_counter()
     setup = replace(
@@ -113,6 +116,7 @@ def repair(
                 "val_accuracy": accuracies[-1],
                 "recovery_target": recovery_target,
                 "compressed": compress,
+                **({} if probe is None else probe.measure(model.state_dict())),
             },
         )
     upload = per_model_bytes // 2 if compress else per_model_bytes

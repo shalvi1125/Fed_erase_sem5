@@ -58,11 +58,19 @@ def _kv(pairs: Mapping[str, Any]) -> str:
     return _table(["field", "value"], ([escape(k), _fmt(v)] for k, v in pairs.items()))
 
 
+def _target(results: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The target record; platform runs before Prompt 6 stored only the slug."""
+    if "target" in results:
+        return dict(results["target"])
+    slug = results.get("platform", {}).get("target", "unknown")
+    return {"client_id": slug, "join_round": "not recorded", "train_samples": "not recorded"}
+
+
 def render_report(results: Mapping[str, Any]) -> str:
     """Render the HTML report of an ``unlearning_orchestrator`` results record."""
     ladder = results["ladder"]
-    target = results["target"]
-    canary = results["canary"]
+    target = _target(results)
+    canary = results.get("canary") or {}
     inputs = results["unlearning_inputs"]
     git = results["git"]
     parts = [

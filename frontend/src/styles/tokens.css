@@ -32,6 +32,12 @@
   --color-success: #5cf2b5;
   --color-warning: #ffc46b;
   --color-danger: #ff6b86;
+  /* Hospital identity in the Theater: categorical, fixed order, never cycled. Validated on
+     the dark surface (lightness band, chroma, CVD and normal-vision separation all pass);
+     always paired with direct labels, so colour is never the only cue. */
+  --color-series-1: #4f8bff;
+  --color-series-2: #22b5a4;
+  --color-series-3: #a978f5;
 
   --font-sans: var(--font-inter-tight), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-instrument-serif), ui-serif, Georgia, serif;
