@@ -1,0 +1,30 @@
+# FedErase policy, line search, repair and verification thresholds.
+# These are configurable heuristics, not proven-optimal values. They were fixed
+# before the Prompt 3 acceptance runs and not tuned on their results.
+schema_version: 1
+policy:
+  repair_rounds:             # max FedErase repair rounds by request urgency
+    low: 5
+    normal: 3
+    high: 2
+  extra_repair_rounds: 3     # second rung: extra FedAvg rounds (no early stop)
+  constrained_max_repair_rounds: 2
+  # A remaining hospital below a min_* (or above max_latency_ms) is "constrained":
+  # repair rounds are capped at constrained_max_repair_rounds.
+  min_compute: 0.5           # relative throughput
+  min_memory_gb: 4.0
+  min_battery: 0.3           # only for battery-powered sites
+  max_latency_ms: 150.0
+  min_reliability: 0.95
+  # Below this bandwidth, repair uploads float16 updates (half the upload bytes).
+  min_bandwidth_mbps: 20.0
+fed_erase:
+  scale_grid: [1.0, 0.75, 0.5, 0.25, 0.0]  # per-layer scale candidates; 1 = naive, 0 = keep
+  max_val_accuracy_drop: 0.10              # allowed drop on remaining hospitals' validation
+repair:
+  recovery_fraction: 0.98    # stop when validation accuracy >= 98% of the original's
+verification:                # against the retrained reference
+  max_utility_drop: 0.02     # test accuracy at most 2 points below the reference
+  max_forgetting_gap: 0.05   # |target accuracy - reference's| at most 5 points
+  max_canary_gap: 0.02       # canary success at most 2 points above the reference
+  max_distance_ratio: 0.5    # ||w - w_ref|| at most half of the original's distance

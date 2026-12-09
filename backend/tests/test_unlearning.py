@@ -5,27 +5,19 @@ touches the target's data, rollback restores the exact checkpoint, and no
 baseline modifies the original artefacts.
 """
 
-from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import pytest
 import torch
-from ml_helpers import ALL, make_setup, states_equal, tiny_model
+from ml_helpers import ALL, founded, make_setup, states_equal, tiny_model, with_tripwire
 
 from federase.ml.contribution.tracker import (
     ContributionTracker,
     FileContributionRepository,
     reconstruct,
 )
-from federase.ml.datasets.medmnist_loader import ChannelMoments, sha256_file
-from federase.ml.federated.fedavg import (
-    ClientUpdate,
-    FedAvgSetup,
-    SimulatedClient,
-    founding_normalization,
-    run_fedavg,
-)
+from federase.ml.datasets.medmnist_loader import sha256_file
+from federase.ml.federated.fedavg import FedAvgSetup, run_fedavg
 from federase.ml.training.checkpoint import (
     CheckpointError,
     load_checkpoint,
@@ -41,11 +33,6 @@ from federase.ml.unlearning.metrics import parameter_distance
 TARGET = "hospital_c"
 JOIN = 2
 ROUNDS = 3
-
-
-def founded(setup: FedAvgSetup) -> FedAvgSetup:
-    """Normalisation from the founding hospitals' moments, as the experiment runner sets it."""
-    return replace(setup, normalization=founding_normalization(setup.clients, setup.join_rounds))
 
 
 def train_tracked(root: Path) -> tuple[FedAvgSetup, torch.nn.Module, FileContributionRepository]:
@@ -88,30 +75,9 @@ def test_stored_deltas_reconstruct_the_final_checkpoint(tmp_path: Path) -> None:
         repository.load_delta(record)
 
 
-class TripwireClient(SimulatedClient):
-    """Holds the target's data but fails the test if anything reads or trains on it."""
-
-    def fit(self, *args: Any, **kwargs: Any) -> ClientUpdate:
-        raise AssertionError("retrain touched the target's data (fit)")
-
-    def channel_moments(self) -> ChannelMoments:
-        raise AssertionError("retrain touched the target's data (channel_moments)")
-
-    @property
-    def num_samples(self) -> int:
-        raise AssertionError("retrain touched the target's data (num_samples)")
-
-
-def with_tripwire(setup: FedAvgSetup) -> FedAvgSetup:
-    clients = tuple(
-        TripwireClient(c.client_id, c._data) if c.client_id == TARGET else c for c in setup.clients
-    )
-    return replace(setup, clients=clients)
-
-
 def test_retrain_and_rollback_never_touch_target_data(tmp_path: Path) -> None:
     setup, _, _ = train_tracked(tmp_path)
-    guarded = with_tripwire(setup)
+    guarded = with_tripwire(setup, TARGET)
     checkpoints = tmp_path / "ckpt"
 
     retrain = retrain_without(

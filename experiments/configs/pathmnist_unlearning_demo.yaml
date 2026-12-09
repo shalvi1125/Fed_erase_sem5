@@ -2,13 +2,14 @@
 # (lymphocytes, cancer-associated stroma, colorectal adenocarcinoma epithelium) and 5%
 # of every other class ("distinct_c" preset); it joins at round 3. Canaries are ON:
 # 5% of hospital_c's TRAIN samples get a 4x4 trigger and label 0 (adipose), an
-# evaluation technique that makes forgetting measurable. Run with run_baselines.
-schema_version: 3
+# evaluation technique that makes forgetting measurable. Run with run_baselines
+# (comparison, optionally --seeds) or run_unlearning (FedErase escalation ladder).
+schema_version: 4
 kind: fedavg
 name: pathmnist-unlearning-demo
 description: >-
   PathMNIST FedAvg over 3 simulated hospitals (distinct_c preset, hospital_c joins at
-  round 3, canaries on hospital_c) with retrain / subtraction / rollback unlearning.
+  round 3, canaries on hospital_c) with FedErase, retrain, subtraction and rollback.
 seed: 42
 dataset:
   name: pathmnist
@@ -33,3 +34,6 @@ unlearning:
   target_client: hospital_c
   canary_fraction: 0.05
   canary_label: 0            # adipose
+  urgency: normal
+  policy_file: experiments/configs/policy/fed_erase_default.yaml
+  resources_file: experiments/configs/resources/demo_hospitals.yaml

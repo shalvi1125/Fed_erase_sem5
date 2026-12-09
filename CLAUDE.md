@@ -73,7 +73,8 @@ Run API (from `backend/`): `uvicorn federase.api.main:app`, then GET /health.
 Containerised backend: `docker compose --profile app up -d --build` (in `infra/`).
 Experiments (from `backend/`): `python -m federase.ml.scripts.run_baseline --config
 ../experiments/configs/pathmnist_centralized_quick.yaml` (and `run_fedavg` with a
-`kind: fedavg` config; `run_baselines` with `pathmnist_unlearning_demo.yaml`). First run downloads PathMNIST (196 MB) to `data/medmnist/`.
+`kind: fedavg` config; `run_baselines [--seeds ...]` and `run_unlearning` with
+`pathmnist_unlearning_demo.yaml`). First run downloads PathMNIST (196 MB) to `data/medmnist/`.
 Integration tests skip when services are down; `FEDERASE_REQUIRE_SERVICES=1` makes
 them fail instead (CI sets it). Windows: if pip hits WinError 206 (MAX_PATH), the
 repo path is too deep for PyTorch; use a short path or enable long paths. The same
@@ -98,6 +99,13 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
 - Unlearning baselines / metrics / end-to-end comparison: `ml/unlearning/{baselines,
   metrics,runner}.py`; shared run plumbing (`recorded_run`, `build_federation`):
   `ml/experiment.py`
+- FedErase (calibrated subtraction + repair), verification, escalation ladder, HTML
+  report: `ml/unlearning/{fed_erase,repair,verification,orchestrator,report}.py`;
+  method doc: `docs/fed_erase_method.md`
+- Simulated resource profiles + rule-based policy with reason codes:
+  `ml/resources/{simulator,policy}.py`; their YAML (thresholds, never in code):
+  `experiments/configs/{policy,resources}/`
+- Progress events (`EventEmitter` protocol, `ListEventEmitter`): `ml/events.py`
 - Checkpoints (format v2: weights + metadata JSON, file SHA-256 verified before
   unpickling, plus `state_sha256` content hash of the tensors; v1 still loads):
   `federase/ml/training/checkpoint.py`. Offline tools use `CoreSettings`
@@ -142,3 +150,9 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
   `FedAvgSetup` + round-end tracker hook, checkpoint format v2, contribution
   tracker (weighted float32 deltas + SHA-256 + metadata), retrain / subtraction /
   rollback baselines with measured cost, unlearning metrics, `run_baselines`.
+- Prompt 3 (FedErase): config schema v4 (`unlearning.urgency/policy_file/
+  resources_file`), per-hospital validation partitions, FedErase (per-layer line
+  search on remaining hospitals' validation data + early-stopped repair, optional
+  float16 uploads), verification thresholds, policy-driven escalation ladder with
+  model versions and promotion only on pass, events, `run_unlearning` (JSON + HTML
+  report), `run_baselines --seeds` (mean +/- std summary).

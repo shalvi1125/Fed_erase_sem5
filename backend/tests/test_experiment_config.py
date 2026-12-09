@@ -74,7 +74,7 @@ def test_loads_valid_yaml_and_applies_defaults(write_config: WriteConfig) -> Non
 
     assert config.name == "bloodmnist-fedavg-iid"
     assert config.seed == 1234
-    assert config.schema_version == 3
+    assert config.schema_version == 4
     assert config.kind == "fedavg"
     assert config.dataset.name == "bloodmnist"
     assert config.dataset.image_size == 28

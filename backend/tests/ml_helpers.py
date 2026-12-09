@@ -1,14 +1,21 @@
 """Small synthetic data and models for the ML tests (no dataset download)."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import torch
 
 from federase.core.config import TrainingConfig
-from federase.ml.datasets.medmnist_loader import Normalization, Split
+from federase.ml.datasets.medmnist_loader import ChannelMoments, Normalization, Split
 from federase.ml.datasets.partitioning import iid_partition
-from federase.ml.federated.fedavg import FedAvgSetup, SimulatedClient
+from federase.ml.federated.fedavg import (
+    ClientUpdate,
+    FedAvgSetup,
+    SimulatedClient,
+    founding_normalization,
+)
 from federase.ml.models.cnn import SmallCNN
 
 CPU = torch.device("cpu")
@@ -57,3 +64,40 @@ def make_setup(
         num_classes=3,
         join_rounds=dict(join_rounds or {}),
     )
+
+
+def learnable_split(num_samples: int, seed: int, class_probs: Sequence[float]) -> Split:
+    """3x8x8 images whose class is visible (that channel is brighter), labels ~ ``class_probs``."""
+    generator = torch.Generator().manual_seed(seed)
+    probs = torch.tensor(class_probs, dtype=torch.float64)
+    labels = torch.multinomial(probs, num_samples, replacement=True, generator=generator)
+    images = torch.randint(0, 120, (num_samples, 3, 8, 8), generator=generator, dtype=torch.int64)
+    images[torch.arange(num_samples), labels] += 100
+    return Split(images.to(torch.uint8), labels)
+
+
+def founded(setup: FedAvgSetup) -> FedAvgSetup:
+    """Normalisation from the founding hospitals' moments, as the experiment runner sets it."""
+    return replace(setup, normalization=founding_normalization(setup.clients, setup.join_rounds))
+
+
+class TripwireClient(SimulatedClient):
+    """Holds a hospital's data but fails the test if anything reads or trains on it."""
+
+    def fit(self, *args: Any, **kwargs: Any) -> ClientUpdate:
+        raise AssertionError("the target's data was used (fit)")
+
+    def channel_moments(self) -> ChannelMoments:
+        raise AssertionError("the target's data was used (channel_moments)")
+
+    @property
+    def num_samples(self) -> int:
+        raise AssertionError("the target's data was used (num_samples)")
+
+
+def with_tripwire(setup: FedAvgSetup, target: str) -> FedAvgSetup:
+    """The same setup with ``target``'s client replaced by a :class:`TripwireClient`."""
+    clients = tuple(
+        TripwireClient(c.client_id, c._data) if c.client_id == target else c for c in setup.clients
+    )
+    return replace(setup, clients=clients)

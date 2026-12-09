@@ -6,7 +6,8 @@ from the results record written to disk, so it cannot disagree with it.
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -20,7 +21,7 @@ from federase.core.config import (
 from federase.core.logging import configure_logging
 from federase.ml.experiment import run_experiment
 
-__all__ = ["format_summary", "load_cli_config", "run_cli", "shown_path"]
+__all__ = ["CliRun", "format_summary", "load_cli_config", "run_cli", "shown_path"]
 
 _BAR_WIDTH = 40
 
@@ -78,17 +79,32 @@ def format_summary(results: dict[str, Any], results_path: str) -> str:
     return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class CliRun:
+    """What a script needs: settings, the validated config, its path and parsed args."""
+
+    settings: CoreSettings
+    config: ExperimentConfig
+    path: Path
+    args: argparse.Namespace
+
+
 def load_cli_config(
-    argv: Sequence[str] | None, *, description: str, kind: Literal["centralized", "fedavg"]
-) -> tuple[CoreSettings, ExperimentConfig, Path] | int:
-    """Parse ``--config``, set up logging (stderr) and load the config.
+    argv: Sequence[str] | None,
+    *,
+    description: str,
+    kind: Literal["centralized", "fedavg"],
+    add_arguments: Callable[[argparse.ArgumentParser], None] | None = None,
+) -> CliRun | int:
+    """Parse ``--config`` (and any extra arguments), set up logging (stderr), load the config.
 
     Returns:
-        ``(settings, config, path)``, or an exit code if the config is invalid
-        or not of ``kind``.
+        The loaded run, or an exit code if the config is invalid or not of ``kind``.
     """
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--config", required=True, type=Path, help="experiment YAML file")
+    if add_arguments is not None:
+        add_arguments(parser)
     args = parser.parse_args(argv)
     settings = load_core_settings()
     configure_logging(settings.log_level, settings.log_format, stream=sys.stderr)
@@ -100,7 +116,7 @@ def load_cli_config(
     if config.kind != kind:
         print(f"error: {args.config} has kind {config.kind!r}; expected {kind!r}", file=sys.stderr)
         return 2
-    return settings, config, args.config
+    return CliRun(settings, config, args.config, args)
 
 
 def shown_path(path: Path, settings: CoreSettings) -> str:
@@ -116,7 +132,6 @@ def run_cli(
     loaded = load_cli_config(argv, description=description, kind=kind)
     if isinstance(loaded, int):
         return loaded
-    settings, config, path = loaded
-    outcome = run_experiment(config, settings, config_path=path)
-    print(format_summary(outcome.results, shown_path(outcome.results_path, settings)))
+    outcome = run_experiment(loaded.config, loaded.settings, config_path=loaded.path)
+    print(format_summary(outcome.results, shown_path(outcome.results_path, loaded.settings)))
     return 0

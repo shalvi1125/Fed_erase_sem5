@@ -1,0 +1,25 @@
+# Simulated resource profiles (not measurements of real sites). They feed the
+# unlearning policy and network-time estimates; they do not throttle training.
+schema_version: 1
+hospitals:
+  hospital_a:                # large teaching hospital
+    compute: 1.0
+    memory_gb: 32.0
+    bandwidth_mbps: 200.0
+    latency_ms: 15.0
+    reliability: 0.995
+    battery: null
+  hospital_b:                # regional hospital on a slow uplink
+    compute: 0.6
+    memory_gb: 8.0
+    bandwidth_mbps: 15.0
+    latency_ms: 60.0
+    reliability: 0.98
+    battery: null
+  hospital_c:                # rural clinic on battery backup
+    compute: 0.4
+    memory_gb: 4.0
+    bandwidth_mbps: 10.0
+    latency_ms: 120.0
+    reliability: 0.9
+    battery: 0.7

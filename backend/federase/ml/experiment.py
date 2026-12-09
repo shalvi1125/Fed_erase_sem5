@@ -34,6 +34,7 @@ from federase.ml.datasets.medmnist_loader import (
     select_indices,
 )
 from federase.ml.datasets.partitioning import (
+    class_share_partition,
     dirichlet_partition,
     iid_partition,
     indices_sha256,
@@ -250,12 +251,20 @@ class Federation:
 
     ``target_data`` is the unlearning target's training split *as trained*
     (canaries included); it is used only by the evaluation harness.
+    ``client_val`` is each hospital's local validation set: the official val
+    split divided so that each hospital's share mirrors its training class mix.
     """
 
     setup: FedAvgSetup
     metadata: dict[str, Any]
     target_data: Split | None
     canary: dict[str, Any] | None
+    client_val: dict[str, Split]
+
+    def validation_without(self, client_id: str) -> Split:
+        """Pooled local validation data of every hospital except ``client_id``."""
+        parts = [split for cid, split in self.client_val.items() if cid != client_id]
+        return Split(torch.cat([p.images for p in parts]), torch.cat([p.labels for p in parts]))
 
 
 def build_federation(
@@ -303,6 +312,34 @@ def build_federation(
         preset=federation.preset,
         join_rounds=join_rounds,
     )
+    # Local validation sets: split the official val split with each hospital's
+    # empirical training class shares, so it mirrors that hospital's class mix.
+    counts = np.stack(
+        [np.bincount(labels[idx], minlength=data.num_classes) for idx in parts.values()], axis=1
+    ).astype(np.float64)
+    totals = counts.sum(axis=1, keepdims=True)
+    shares = np.where(totals > 0, counts / np.maximum(totals, 1), 1 / len(parts))
+    val_parts = class_share_partition(
+        np.arange(len(data.val)),
+        data.val.labels.numpy(),
+        shares,
+        derive_seed(config.seed, "partition", "validation"),
+    )
+    client_val = {cid: data.val.subset(idx) for cid, idx in val_parts.items()}
+    val_labels = data.val.labels.numpy()
+    metadata["validation"] = {
+        "rule": "official val split divided per class by each hospital's training class share",
+        "clients": {
+            cid: {
+                "num_samples": int(idx.size),
+                "class_histogram": np.bincount(
+                    val_labels[idx], minlength=data.num_classes
+                ).tolist(),
+                "indices_sha256": indices_sha256(idx),
+            }
+            for cid, idx in val_parts.items()
+        },
+    }
     splits = {cid: data.train.subset(idx) for cid, idx in parts.items()}
     canary = None
     target_data = None
@@ -347,7 +384,7 @@ def build_federation(
         eval_batch_size=config.runtime.eval_batch_size,
         join_rounds=join_rounds,
     )
-    return Federation(setup, metadata, target_data, canary)
+    return Federation(setup, metadata, target_data, canary, client_val)
 
 
 def partition_record(federation: Federation, run: RunRecord) -> dict[str, Any]:

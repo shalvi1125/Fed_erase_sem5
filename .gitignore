@@ -62,3 +62,6 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# --- Printable unlearning reports
+!experiments/results/**/report.html

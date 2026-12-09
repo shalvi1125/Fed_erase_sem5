@@ -37,7 +37,7 @@ federation:
   rounds: 10
   num_clients: 5
 dataset: {name: bloodmnist, image_size: 28}
-schema_version: 3
+schema_version: 4
 kind: fedavg
 description: "test fixture"
 seed: 1234
@@ -50,7 +50,7 @@ GOLDEN_CANONICAL_JSON = (
     '"federation":{"dirichlet_alpha":null,"join_rounds":{},"num_clients":5,"partition":"iid",'
     '"preset":null,"rounds":10},"kind":"fedavg",'
     '"model":{"dropout":0.2,"name":"small_cnn","width":16},"name":"bloodmnist-fedavg-iid",'
-    '"runtime":{"device":"auto","eval_batch_size":1024},"schema_version":3,"seed":1234,'
+    '"runtime":{"device":"auto","eval_batch_size":1024},"schema_version":4,"seed":1234,'
     '"training":{"batch_size":64,"epochs":1,"learning_rate":0.001,"momentum":0.9,'
     '"optimizer":"adam","weight_decay":0.0},"unlearning":null}'
 )

@@ -70,6 +70,8 @@ def test_committed_result_json_stays_small() -> None:
         ("experiments/results/run-1/model.pt", True),
         ("experiments/results/run-1/predictions.npy", True),
         ("experiments/results/run-1/summary.json", False),
+        ("experiments/results/run-1/report.html", False),
+        ("experiments/results/run-1/page.html", True),
         ("experiments/configs/baseline.yaml", False),
         ("backend/.venv/pyvenv.cfg", True),
         ("backend/federase/__pycache__/x.cpython-311.pyc", True),

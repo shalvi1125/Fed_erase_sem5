@@ -9,6 +9,11 @@ derived from ``(seed, client_id, round)``. A client's update is therefore a
 deterministic function of the global weights, its own data and that seed, which
 is what lets the unlearning baselines replay or drop a single client.
 
+With ``FedAvgSetup.compress_updates`` each client uploads its update
+``w_client - w_global`` as float16 (half the upload bytes); the server
+aggregates the decompressed weights. Unlearning repair rounds use this when
+the policy flags low bandwidth.
+
 Clients may join late (``FedAvgSetup.join_rounds``). Normalisation constants are
 fixed when the federation starts, from the *founding* clients (join round 1), so
 a late joiner never influences preprocessing.
@@ -47,6 +52,7 @@ __all__ = [
     "SimulatedClient",
     "StateDict",
     "UpdateTracker",
+    "compress_update",
     "fedavg_aggregate",
     "founding_normalization",
     "run_fedavg",
@@ -258,6 +264,16 @@ class SimulatedClient:
         )
 
 
+def compress_update(update: ClientUpdate, global_state: Mapping[str, Tensor]) -> ClientUpdate:
+    """The update as the server receives it when uploads are float16: ``w + fp16(delta)``."""
+    delta = {key: value.half().to(value.dtype) for key, value in update.delta.items()}
+    weights = {
+        key: global_state[key] + delta[key] if key in delta else value
+        for key, value in update.weights.items()
+    }
+    return replace(update, weights=weights, delta=delta, update_l2_norm=update_l2_norm(delta))
+
+
 def founding_normalization(
     clients: Sequence[SimulatedClient], join_rounds: Mapping[str, int]
 ) -> Normalization:
@@ -283,6 +299,7 @@ class FedAvgSetup:
     num_classes: int
     eval_batch_size: int = 1024
     join_rounds: Mapping[str, int] = field(default_factory=dict)
+    compress_updates: bool = False
 
     def __post_init__(self) -> None:
         """Check client ids and join rounds."""
@@ -369,6 +386,8 @@ def run_fedavg(
                 augment=setup.augment,
                 seed=setup.seed,
             )
+            if setup.compress_updates:
+                update = compress_update(update, global_before)
             if tracker is not None:
                 tracker.on_client_update(update)  # <- contribution-tracking hook
             updates.append(update)

@@ -6,7 +6,8 @@ checkpoints), never modified. Costs:
 * ``wall_seconds`` - measured wall time of the method.
 * ``rounds`` - FedAvg rounds run.
 * ``bytes_communicated`` - each participant downloads the global model and
-  uploads its update every round: ``sum_t |P_t| * 2 * model_bytes``.
+  uploads its update every round: ``sum_t |P_t| * 2 * model_bytes`` (the
+  upload is halved when updates are compressed to float16).
 * ``storage_bytes`` - size of the stored artefacts (checkpoints, deltas) the
   method had to read, i.e. what must be retained to make it possible.
 
@@ -30,6 +31,7 @@ __all__ = [
     "ModelFactory",
     "UnlearnedModel",
     "UnlearningCost",
+    "checkpoint_bytes",
     "communication_bytes",
     "model_bytes",
     "retrain_without",
@@ -72,15 +74,21 @@ def model_bytes(state: Mapping[str, Tensor]) -> int:
 
 
 def communication_bytes(setup: FedAvgSetup, start_round: int, per_model: int) -> int:
-    """``sum_{t=start..R} |P_t| * 2 * per_model`` (download + upload per participant)."""
+    """``sum_{t=start..R} |P_t| * (download + upload)`` bytes.
+
+    Download is the full model; upload is the full model, or half of it when
+    ``setup.compress_updates`` (float16 updates of a float32 model).
+    """
+    upload = per_model // 2 if setup.compress_updates else per_model
     return sum(
-        len(setup.participants(t)) * 2 * per_model for t in range(start_round, setup.rounds + 1)
+        len(setup.participants(t)) * (per_model + upload)
+        for t in range(start_round, setup.rounds + 1)
     )
 
 
-def _checkpoint_bytes(metadata_path: Path) -> int:
-    record_file = metadata_path
-    return record_file.stat().st_size + record_file.with_suffix(".pt").stat().st_size
+def checkpoint_bytes(metadata_path: Path) -> int:
+    """Size on disk of a checkpoint: its metadata JSON plus its weights file."""
+    return metadata_path.stat().st_size + metadata_path.with_suffix(".pt").stat().st_size
 
 
 def _fresh(model_factory: ModelFactory, state: Mapping[str, Tensor]) -> nn.Module:
@@ -112,7 +120,7 @@ def retrain_without(
             wall_seconds=time.perf_counter() - started,
             rounds=remaining.rounds,
             bytes_communicated=communication_bytes(remaining, 1, per_model),
-            storage_bytes=_checkpoint_bytes(initial_checkpoint),
+            storage_bytes=checkpoint_bytes(initial_checkpoint),
         ),
         details={
             "initial_state_sha256": initial.state_sha256,
@@ -152,7 +160,7 @@ def subtract_contributions(
             wall_seconds=time.perf_counter() - started,
             rounds=0,
             bytes_communicated=0,
-            storage_bytes=_checkpoint_bytes(final_checkpoint) + delta_bytes,
+            storage_bytes=checkpoint_bytes(final_checkpoint) + delta_bytes,
         ),
         details={"subtracted_rounds": [r.round_index for r in records]},
     )
@@ -185,7 +193,7 @@ def rollback_and_continue(
             bytes_communicated=communication_bytes(
                 remaining, rollback_round + 1, model_bytes(loaded.state_dict)
             ),
-            storage_bytes=_checkpoint_bytes(checkpoint),
+            storage_bytes=checkpoint_bytes(checkpoint),
         ),
         details={
             "rollback_round": rollback_round,

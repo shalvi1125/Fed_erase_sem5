@@ -1,6 +1,6 @@
 # Centralized baseline, quick (CPU: minutes). Pairs with pathmnist_fedavg_quick.yaml:
 # same seed, data subset, initial weights, model, optimiser and total passes over the data.
-schema_version: 3
+schema_version: 4
 kind: centralized
 name: pathmnist-centralized-quick
 description: PathMNIST centralized baseline on a seeded 20k subset of the official train split.

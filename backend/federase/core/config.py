@@ -22,7 +22,7 @@ import string
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Final, Literal, Self, get_args
+from typing import Any, Final, Literal, Self, TypeVar, get_args
 
 import yaml
 from pydantic import (
@@ -50,8 +50,10 @@ __all__ = [
     "ModelConfig",
     "RuntimeConfig",
     "Settings",
+    "StrictModel",
     "TrainingConfig",
     "UnlearningConfig",
+    "Urgency",
     "canonical_json",
     "config_hash",
     "discover_project_root",
@@ -61,11 +63,14 @@ __all__ = [
     "load_experiment_config",
     "load_settings",
     "parse_experiment_config",
+    "read_yaml_mapping",
     "resolve_path",
+    "validate_config",
 ]
 
 PROJECT_ROOT_ENV: Final = "FEDERASE_PROJECT_ROOT"
 _ROOT_MARKER: Final = Path("backend", "pyproject.toml")
+_M = TypeVar("_M", bound=BaseModel)
 MAX_CONFIG_BYTES: Final = 1_000_000
 PRODUCTION_MIN_SECRET_LENGTH: Final = 16
 
@@ -280,6 +285,13 @@ class _StrictModel(BaseModel):
     )
 
 
+class StrictModel(_StrictModel):
+    """Public base for every other strictly validated YAML schema (policy, resources)."""
+
+
+Urgency = Literal["low", "normal", "high"]
+
+
 class DatasetConfig(_StrictModel):
     """Which public MedMNIST dataset is used, with the official train/val/test splits."""
 
@@ -380,12 +392,16 @@ class UnlearningConfig(_StrictModel):
     target_client: str = Field(pattern=r"^hospital_[a-z]$")
     canary_fraction: float | None = Field(default=None, gt=0, le=0.5)
     canary_label: int = Field(default=0, ge=0, le=255)
+    # FedErase inputs (Prompt 3); paths are relative to the project root.
+    urgency: Urgency = "normal"
+    policy_file: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_./-]+\.ya?ml$")
+    resources_file: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_./-]+\.ya?ml$")
 
 
 class ExperimentConfig(_StrictModel):
     """One reproducible experiment: a centralized baseline or a FedAvg simulation."""
 
-    schema_version: Literal[3] = 3
+    schema_version: Literal[4] = 4
     kind: Literal["centralized", "fedavg"]
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
     description: str = Field(default="", max_length=2000)
@@ -477,6 +493,52 @@ _ConfigLoader.add_implicit_resolver(
 )
 
 
+def read_yaml_mapping(path: str | os.PathLike[str], *, what: str) -> Mapping[str, Any]:
+    """Read a YAML file whose top level is a mapping (duplicate keys rejected).
+
+    Args:
+        path: File to read.
+        what: Description used in error messages, e.g. ``"experiment config"``.
+
+    Raises:
+        ConfigError: If the file is unreadable, too large, not valid YAML or not a mapping.
+    """
+    source = Path(path)
+    try:
+        raw = source.read_bytes()
+    except OSError as exc:
+        raise ConfigError(f"cannot read {what} {source}: {exc.strerror}") from exc
+    if len(raw) > MAX_CONFIG_BYTES:
+        raise ConfigError(f"{source}: larger than {MAX_CONFIG_BYTES} bytes")
+    try:
+        data = yaml.load(raw.decode("utf-8"), Loader=_ConfigLoader)  # noqa: S506 - SafeLoader subclass
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"{source}: not valid UTF-8") from exc
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{source}: invalid YAML: {exc}") from exc
+    if not isinstance(data, Mapping):
+        raise ConfigError(f"{source}: top level must be a mapping, got {type(data).__name__}")
+    return data
+
+
+def validate_config(model: type[_M], data: Mapping[str, Any], *, source: str) -> _M:
+    """Validate ``data`` against ``model``.
+
+    Raises:
+        ConfigError: With one line per problem, as ``dotted.location: message``.
+    """
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        lines = [
+            f"  {'.'.join(str(part) for part in err['loc']) or '<root>'}: {err['msg']}"
+            for err in exc.errors()
+        ]
+        raise ConfigError(
+            f"{source}: {exc.error_count()} validation error(s)\n" + "\n".join(lines)
+        ) from exc
+
+
 def load_experiment_config(path: str | os.PathLike[str]) -> ExperimentConfig:
     """Read, parse and validate an experiment YAML file.
 
@@ -491,22 +553,8 @@ def load_experiment_config(path: str | os.PathLike[str]) -> ExperimentConfig:
         ConfigError: If the file is unreadable, too large, not valid YAML, not a
             mapping, has duplicate keys, or fails schema validation.
     """
-    source = Path(path)
-    try:
-        raw = source.read_bytes()
-    except OSError as exc:
-        raise ConfigError(f"cannot read experiment config {source}: {exc.strerror}") from exc
-    if len(raw) > MAX_CONFIG_BYTES:
-        raise ConfigError(f"{source}: larger than {MAX_CONFIG_BYTES} bytes")
-    try:
-        data = yaml.load(raw.decode("utf-8"), Loader=_ConfigLoader)  # noqa: S506 - SafeLoader subclass
-    except UnicodeDecodeError as exc:
-        raise ConfigError(f"{source}: not valid UTF-8") from exc
-    except yaml.YAMLError as exc:
-        raise ConfigError(f"{source}: invalid YAML: {exc}") from exc
-    if not isinstance(data, Mapping):
-        raise ConfigError(f"{source}: top level must be a mapping, got {type(data).__name__}")
-    return parse_experiment_config(data, source=str(source))
+    data = read_yaml_mapping(path, what="experiment config")
+    return parse_experiment_config(data, source=str(Path(path)))
 
 
 def parse_experiment_config(data: Mapping[str, Any], *, source: str = "<data>") -> ExperimentConfig:
@@ -522,13 +570,4 @@ def parse_experiment_config(data: Mapping[str, Any], *, source: str = "<data>") 
     Raises:
         ConfigError: With one line per problem, as ``dotted.location: message``.
     """
-    try:
-        return ExperimentConfig.model_validate(data)
-    except ValidationError as exc:
-        lines = [
-            f"  {'.'.join(str(part) for part in err['loc']) or '<root>'}: {err['msg']}"
-            for err in exc.errors()
-        ]
-        raise ConfigError(
-            f"{source}: {exc.error_count()} validation error(s)\n" + "\n".join(lines)
-        ) from exc
+    return validate_config(ExperimentConfig, data, source=source)

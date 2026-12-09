@@ -23,6 +23,7 @@ fails, and records every step in a tamper-evident audit log.
 | 0 | Monorepo foundation: config, logging, infra, CI, `GET /health` | done |
 | 1 | PathMNIST centralized baseline and simulated 3-hospital FedAvg (plain PyTorch) | done |
 | 2 | Non-IID partitions, late joiners, canaries, contribution tracking, unlearning baselines | done |
+| 3 | FedErase method, resource-aware policy, verification, escalation ladder, reports | done |
 
 Each later phase is built and verified before the next one starts.
 
@@ -176,6 +177,8 @@ cd backend
 python -m federase.ml.scripts.run_baseline --config ../experiments/configs/pathmnist_centralized_quick.yaml
 python -m federase.ml.scripts.run_fedavg   --config ../experiments/configs/pathmnist_fedavg_quick.yaml
 python -m federase.ml.scripts.run_baselines --config ../experiments/configs/pathmnist_unlearning_demo.yaml
+python -m federase.ml.scripts.run_baselines --config ../experiments/configs/pathmnist_unlearning_demo.yaml --seeds 42 43 44
+python -m federase.ml.scripts.run_unlearning --config ../experiments/configs/pathmnist_unlearning_demo.yaml
 ```
 
 Each run writes `experiments/results/<UTC time>_<name>/results.json`. It records
@@ -204,6 +207,32 @@ reference, and the measured cost (wall time, rounds, bytes communicated,
 storage). [`docs/influence.md`](docs/influence.md) has the formulas and explains
 why subtraction is only approximate. Canaries are synthetic and planted only to
 make forgetting measurable. Results flag them as an evaluation technique.
+
+When the config's `unlearning` section names a `policy_file` and a
+`resources_file`, the comparison also includes **FedErase**: per-layer
+calibrated subtraction of the target's deltas (line search on the remaining
+hospitals' validation data only), then a few FedAvg repair rounds that stop
+early once validation accuracy recovers. `--seeds 42 43 44` repeats the whole
+comparison per seed and writes `<UTC time>_<name>-seeds/summary.json` with
+mean and sample standard deviation.
+
+`run_unlearning` runs the escalation ladder: FedErase, then extra repair,
+then rollback + continue, then full retrain. Each attempt is a new model
+version, verified against the retrained reference with the YAML thresholds
+(utility drop, forgetting gap, canary gap, distance ratio). A version is
+promoted to `active` only if it passes, and nothing is promoted if every rung
+fails. The run writes `results.json` (attempts, reason codes, versions and
+every progress event) and a printable `report.html`.
+
+- Policy, line-search, repair and verification thresholds:
+  `experiments/configs/policy/fed_erase_default.yaml`.
+- Simulated hospital resources:
+  `experiments/configs/resources/demo_hospitals.yaml`.
+
+Both are configurable heuristics, not proven-optimal values. The resource
+profiles are simulated; they steer the policy but do not slow training down.
+[`docs/fed_erase_method.md`](docs/fed_erase_method.md) describes the algorithm
+and where it is approximate.
 
 ## Logging
 
