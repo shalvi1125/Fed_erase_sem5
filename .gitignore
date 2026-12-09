@@ -1,36 +1,53 @@
-# --- Secrets (never commit) ---
+# Verified by backend/tests/test_repo_contracts.py::test_gitignore
+
+# --- Secrets (never commit) --------------------------------------------------
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+*.p12
 .claude/settings.local.json
 
-# --- Python ---
+# --- Python ------------------------------------------------------------------
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 venv/
+env/
 build/
 dist/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
+.coverage.*
 coverage.xml
 htmlcov/
 
-# --- ML artefacts: datasets and checkpoints stay out of git ---
-data/
+# --- Datasets (root data dir only, so source folders named "data" still work) -
+/data/
 *.npz
+*.npy
+*.h5
+*.hdf5
+
+# --- Experiment results: keep small JSON summaries, ignore every other artefact
+experiments/results/**
+!experiments/results/**/
+!experiments/results/**/*.json
+!experiments/results/.gitkeep
+
+# --- Checkpoints / weights, anywhere (also inside results) --------------------
+checkpoints/
 *.pt
 *.pth
 *.ckpt
 *.safetensors
-experiments/results/**/checkpoints/
+*.onnx
 
-# --- Node / Next.js ---
+# --- Node / Next.js / Playwright ---------------------------------------------
 node_modules/
 .next/
 out/
@@ -39,7 +56,7 @@ next-env.d.ts
 playwright-report/
 test-results/
 
-# --- OS / editors ---
+# --- OS / editors ------------------------------------------------------------
 .DS_Store
 Thumbs.db
 .idea/

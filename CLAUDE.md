@@ -60,28 +60,43 @@ fed-erase/
   CLAUDE.md  README.md  .gitignore
 ```
 
-## Backend commands (run from `backend/`, all verified in Phase 0)
-Windows (PowerShell):
+## Commands
+Setup (repo root; Windows shown, POSIX uses `python3.11` and `.venv/bin/`):
 ```
-py -3.11 -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
-.venv\Scripts\ruff format --check .
-.venv\Scripts\ruff check .
-.venv\Scripts\mypy
-.venv\Scripts\pytest
+py -3.11 -m venv backend\.venv
+backend\.venv\Scripts\python -m pip install -e "backend[dev]"
+backend\.venv\Scripts\python -m federase.core.env_init   # writes .env with generated secrets
+cd infra; docker compose up -d                           # postgres + redis (healthchecked)
 ```
-POSIX: same, with `python3.11` and `.venv/bin/...`.
-Windows caveat: if the repo sits at a deep path, pip fails with WinError 206
-(260-char MAX_PATH). Either create the venv at a short path outside the repo or
-enable Windows long-path support. PyTorch's deep install tree makes this likelier.
-CI (`.github/workflows/backend.yml`) runs the same four checks.
+Checks (from `backend/`): `ruff format --check .`, `ruff check .`, `mypy`, `pytest`.
+Run API (from `backend/`): `uvicorn federase.api.main:app`, then GET /health.
+Containerised backend: `docker compose --profile app up -d --build` (in `infra/`).
+Integration tests skip when services are down; `FEDERASE_REQUIRE_SERVICES=1` makes
+them fail instead (CI sets it). Windows: if pip hits WinError 206 (MAX_PATH), the
+repo path is too deep for PyTorch; use a short path or enable long paths.
+
+## Where things live
+- Settings + experiment YAML schema + config hash + paths: `federase/core/config.py`
+- Seeding (imports torch; keep it out of config): `federase/core/seeding.py`
+- Logging + redaction (rule 3 enforcement): `federase/core/logging.py`
+- App factory / ASGI entry: `federase/api/app.py` / `federase/api/main.py`
+- `.env.example` must list every Settings variable with a comment above it
+  (enforced by `tests/test_repo_contracts.py`).
 
 ## Conventions
-- Runtime dependencies are added to `backend/pyproject.toml` only in the phase
-  that first imports them; no speculative dependencies.
-- Line endings are normalised to LF via `.gitattributes` (Windows dev, Linux CI/Docker).
-- Model checkpoints (`*.pt`, `*.pth`, `*.ckpt`) and downloaded datasets are never committed.
+- Dependency pins: lower bound = verified version; upper = next major (next minor for
+  0.x, sqlalchemy, torch/torchvision, mypy). flwr pins fastapi/uvicorn/starlette, so
+  those follow flwr's ranges.
+- DB access from async routes uses the sync SQLAlchemy engine via a worker thread
+  (psycopg async does not work on Windows' default Proactor event loop).
+- `ExperimentConfig` is strict (no coercion, no unknown keys). Changing its fields
+  changes every config hash: bump `schema_version` and update the golden test.
+- Never log raw samples or secrets; log shapes and counts. Bulk numbers go in results JSON.
+- Line endings are LF (`.gitattributes`). Checkpoints, datasets and non-JSON results
+  are git-ignored (verified by `tests/test_repo_contracts.py::test_gitignore`).
 
 ## Phase log
-- Phase 0 (foundation): repo skeleton, tooling (ruff, mypy --strict, pytest),
-  package layout, CI workflow. No ML/API/DB code.
+- Phase 0 (foundation): pinned deps, typed settings (env + .env) and strict YAML
+  experiment configs with deterministic hashing, seeding, redacting structlog JSON
+  logging with request/experiment IDs, docker compose (postgres, redis, backend),
+  CI, FastAPI app with only GET /health (real DB + Redis checks).

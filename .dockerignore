@@ -1,0 +1,7 @@
+# Build context is the repo root; send only what the backend image needs.
+# (Keeps .env, .git, data/, checkpoints and node_modules out of every image.)
+*
+!backend/pyproject.toml
+!backend/federase/
+**/__pycache__
+**/*.py[cod]

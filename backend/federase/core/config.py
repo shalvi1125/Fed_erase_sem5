@@ -1,0 +1,426 @@
+"""Typed configuration: runtime settings, YAML experiment configs, hashing and paths.
+
+Two kinds of configuration live here:
+
+* :class:`Settings` - process-wide runtime settings (database, Redis, logging,
+  directories) read from environment variables and the project's ``.env`` file.
+  Every variable is documented in ``.env.example``.
+* :class:`ExperimentConfig` - one reproducible experiment, read from a YAML file
+  (``experiments/configs/*.yaml``). :meth:`ExperimentConfig.config_hash` is a
+  deterministic SHA-256 fingerprint of its *validated* content, so formatting,
+  key order, comments and implicit-vs-explicit defaults do not change it.
+
+Relative directories are resolved against the project root, never the current
+working directory, so artefacts land in the same place wherever a command runs.
+"""
+
+import hashlib
+import json
+import os
+import re
+from collections.abc import Mapping
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Final, Literal, Self, get_args
+
+import yaml
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+__all__ = [
+    "MEDMNIST_2D_DATASETS",
+    "PROJECT_ROOT_ENV",
+    "ConfigError",
+    "DatasetConfig",
+    "ExperimentConfig",
+    "FederationConfig",
+    "LogFormat",
+    "LogLevel",
+    "Settings",
+    "TrainingConfig",
+    "canonical_json",
+    "config_hash",
+    "discover_project_root",
+    "get_settings",
+    "load_experiment_config",
+    "load_settings",
+    "parse_experiment_config",
+    "resolve_path",
+]
+
+PROJECT_ROOT_ENV: Final = "FEDERASE_PROJECT_ROOT"
+_ROOT_MARKER: Final = Path("backend", "pyproject.toml")
+MAX_CONFIG_BYTES: Final = 1_000_000
+PRODUCTION_MIN_SECRET_LENGTH: Final = 16
+
+Environment = Literal["development", "test", "production"]
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+LogFormat = Literal["json", "console"]
+
+
+class ConfigError(ValueError):
+    """A configuration file or value could not be located, read, parsed or validated."""
+
+
+# --------------------------------------------------------------------------- paths
+
+
+def discover_project_root(start: Path | None = None) -> Path:
+    """Locate the repository root.
+
+    Resolution order:
+
+    1. The ``FEDERASE_PROJECT_ROOT`` environment variable (set in containers).
+    2. The nearest ancestor of ``start`` (default: the current directory) that
+       contains ``backend/pyproject.toml``.
+
+    Args:
+        start: Directory to search upwards from.
+
+    Returns:
+        Absolute path of the project root.
+
+    Raises:
+        ConfigError: If no root can be determined.
+    """
+    override = os.environ.get(PROJECT_ROOT_ENV)
+    if override:
+        root = Path(override).expanduser().resolve()
+        if not root.is_dir():
+            raise ConfigError(f"{PROJECT_ROOT_ENV}={override!r} is not a directory")
+        return root
+    origin = (start or Path.cwd()).resolve()
+    for candidate in (origin, *origin.parents):
+        if (candidate / _ROOT_MARKER).is_file():
+            return candidate
+    raise ConfigError(
+        f"could not find the FedErase project root above {origin}; "
+        f"run from inside the repository or set {PROJECT_ROOT_ENV}"
+    )
+
+
+def resolve_path(path: str | os.PathLike[str], root: Path) -> Path:
+    """Return ``path`` as an absolute path, interpreting relative paths against ``root``.
+
+    Args:
+        path: Absolute or root-relative path.
+        root: Directory that relative paths are relative to.
+
+    Returns:
+        Normalised absolute path (it need not exist).
+    """
+    candidate = Path(path).expanduser()
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    return candidate.resolve()
+
+
+# ------------------------------------------------------------------------ settings
+
+
+class Settings(BaseSettings):
+    """Process-wide runtime settings.
+
+    Sources, highest priority first: constructor arguments, environment
+    variables, the ``.env`` file, field defaults. FedErase-specific variables use
+    the ``FEDERASE_`` prefix; PostgreSQL and Redis use the ``POSTGRES_*`` and
+    ``REDIS_*`` names that the official container images also read, so a single
+    ``.env`` drives both the containers and the backend.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="FEDERASE_",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        frozen=True,
+        validate_by_name=True,
+        validate_by_alias=True,
+    )
+
+    env: Environment = Field(default="development", description="Deployment environment.")
+    log_level: LogLevel = Field(default="INFO", description="Minimum log level.")
+    log_format: LogFormat = Field(default="json", description="json (default) or console.")
+    project_root: Path = Field(
+        default_factory=discover_project_root,
+        description="Root that relative directories are resolved against.",
+    )
+    data_dir: Path = Field(default=Path("data"), description="Downloaded datasets.")
+    experiments_dir: Path = Field(
+        default=Path("experiments"), description="Experiment configs/ and results/."
+    )
+    checkpoints_dir: Path = Field(default=Path("checkpoints"), description="Model checkpoints.")
+    health_timeout_seconds: float = Field(
+        default=2.0, gt=0, le=30, description="Per-dependency timeout for GET /health."
+    )
+
+    # 127.0.0.1, not "localhost": compose publishes on IPv4 only, and on Windows a
+    # refused ::1 attempt costs ~2 s before the IPv4 fallback (measured in Phase 0).
+    postgres_host: str = Field(default="127.0.0.1", min_length=1, validation_alias="POSTGRES_HOST")
+    postgres_port: int = Field(default=5432, ge=1, le=65535, validation_alias="POSTGRES_PORT")
+    postgres_user: str = Field(min_length=1, validation_alias="POSTGRES_USER")
+    postgres_password: SecretStr = Field(validation_alias="POSTGRES_PASSWORD")
+    postgres_db: str = Field(min_length=1, validation_alias="POSTGRES_DB")
+
+    redis_host: str = Field(default="127.0.0.1", min_length=1, validation_alias="REDIS_HOST")
+    redis_port: int = Field(default=6379, ge=1, le=65535, validation_alias="REDIS_PORT")
+    redis_password: SecretStr = Field(validation_alias="REDIS_PASSWORD")
+    redis_db: int = Field(default=0, ge=0, le=15, validation_alias="REDIS_DB")
+
+    @field_validator("project_root", mode="after")
+    @classmethod
+    def _absolute_root(cls, value: Path) -> Path:
+        return value.expanduser().resolve()
+
+    @field_validator("data_dir", "experiments_dir", "checkpoints_dir", mode="after")
+    @classmethod
+    def _resolve_against_root(cls, value: Path, info: ValidationInfo) -> Path:
+        root = info.data.get("project_root")
+        return resolve_path(value, root) if isinstance(root, Path) else value
+
+    @field_validator("postgres_password", "redis_password", mode="after")
+    @classmethod
+    def _secret_not_blank(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("must not be empty")
+        return value
+
+    @model_validator(mode="after")
+    def _production_secrets_are_strong(self) -> Self:
+        if self.env == "production":
+            for name in ("postgres_password", "redis_password"):
+                secret: SecretStr = getattr(self, name)
+                if len(secret.get_secret_value()) < PRODUCTION_MIN_SECRET_LENGTH:
+                    raise ValueError(
+                        f"{name} must be at least {PRODUCTION_MIN_SECRET_LENGTH} "
+                        "characters in production"
+                    )
+        return self
+
+    def resolve(self, path: str | os.PathLike[str]) -> Path:
+        """Resolve ``path`` against this configuration's project root."""
+        return resolve_path(path, self.project_root)
+
+
+def load_settings(**overrides: Any) -> Settings:
+    """Build :class:`Settings` from the environment and ``<project root>/.env``.
+
+    Args:
+        **overrides: Field values that take precedence over every other source.
+
+    Returns:
+        Validated, immutable settings.
+
+    Raises:
+        ConfigError: If the project root cannot be located.
+        pydantic.ValidationError: If a value is missing or invalid.
+    """
+    env_file = discover_project_root() / ".env"
+    return Settings(_env_file=env_file, **overrides)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings, loaded once on first use."""
+    return load_settings()
+
+
+# --------------------------------------------------------------- experiment config
+
+MedMNIST2D = Literal[
+    "pathmnist",
+    "chestmnist",
+    "dermamnist",
+    "octmnist",
+    "pneumoniamnist",
+    "retinamnist",
+    "breastmnist",
+    "bloodmnist",
+    "tissuemnist",
+    "organamnist",
+    "organcmnist",
+    "organsmnist",
+]
+MEDMNIST_2D_DATASETS: Final[tuple[str, ...]] = get_args(MedMNIST2D)
+
+
+class _StrictModel(BaseModel):
+    """Base for config sections: unknown keys, type coercion and NaN/inf are rejected."""
+
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, strict=True, allow_inf_nan=False, str_strip_whitespace=True
+    )
+
+
+class DatasetConfig(_StrictModel):
+    """Which public MedMNIST dataset the simulated hospitals partition."""
+
+    name: MedMNIST2D
+    image_size: Literal[28, 64, 128, 224] = 28
+
+
+class FederationConfig(_StrictModel):
+    """How data is split across simulated hospitals and how long FedAvg runs."""
+
+    num_clients: int = Field(ge=2, le=100)
+    rounds: int = Field(ge=1, le=1000)
+    partition: Literal["iid", "dirichlet"] = "iid"
+    dirichlet_alpha: float | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _alpha_matches_partition(self) -> Self:
+        if self.partition == "dirichlet" and self.dirichlet_alpha is None:
+            raise ValueError("partition 'dirichlet' requires dirichlet_alpha")
+        if self.partition == "iid" and self.dirichlet_alpha is not None:
+            raise ValueError("dirichlet_alpha is only valid with partition 'dirichlet'")
+        return self
+
+
+class TrainingConfig(_StrictModel):
+    """Local optimisation hyper-parameters used by every client."""
+
+    batch_size: int = Field(ge=1, le=4096)
+    learning_rate: float = Field(gt=0, le=10)
+    local_epochs: int = Field(ge=1, le=100)
+
+
+class ExperimentConfig(_StrictModel):
+    """One reproducible experiment. Sections are extended as later phases need them."""
+
+    schema_version: Literal[1] = 1
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
+    description: str = Field(default="", max_length=2000)
+    seed: int = Field(ge=0, le=2**32 - 1)
+    dataset: DatasetConfig
+    federation: FederationConfig
+    training: TrainingConfig
+
+    def config_hash(self) -> str:
+        """Return the SHA-256 hex digest of this config's canonical JSON."""
+        return config_hash(self)
+
+
+def canonical_json(model: BaseModel) -> str:
+    """Serialise a model deterministically: sorted keys, no whitespace, ASCII only.
+
+    Floats use Python's shortest round-trip ``repr``, which is identical on every
+    IEEE-754 platform, so the output does not depend on OS, process or hash seed.
+    """
+    return json.dumps(
+        model.model_dump(mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+        allow_nan=False,
+    )
+
+
+def config_hash(model: BaseModel) -> str:
+    """Return the SHA-256 hex digest of :func:`canonical_json` for ``model``."""
+    return hashlib.sha256(canonical_json(model).encode("ascii")).hexdigest()
+
+
+# ---------------------------------------------------------------------- YAML input
+
+
+class _ConfigLoader(yaml.SafeLoader):
+    """``SafeLoader`` that rejects duplicate keys and reads ``1e-3`` as a float.
+
+    PyYAML follows YAML 1.1, where ``1e-3`` (no dot) is a *string*; for
+    hyper-parameters that is a trap, so exponent-only floats are resolved too.
+    Duplicate keys silently keep the last value in plain PyYAML, which would make
+    the effective config differ from what a reader sees.
+    """
+
+
+def _construct_unique_mapping(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict[Any, Any]:
+    loader.flatten_mapping(node)
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        try:
+            duplicate = key in seen
+        except TypeError:  # unhashable key; construct_mapping reports it properly
+            break
+        if duplicate:
+            raise yaml.constructor.ConstructorError(
+                None, None, f"duplicate key {key!r}", key_node.start_mark
+            )
+        seen.add(key)
+    return loader.construct_mapping(node, deep=True)
+
+
+_ConfigLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_unique_mapping,
+)
+_ConfigLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:float",
+    re.compile(r"^[-+]?[0-9][0-9_]*(?:\.[0-9_]*)?[eE][-+]?[0-9]+$"),
+    list("-+0123456789"),
+)
+
+
+def load_experiment_config(path: str | os.PathLike[str]) -> ExperimentConfig:
+    """Read, parse and validate an experiment YAML file.
+
+    Args:
+        path: Location of the YAML file (absolute, or relative to the current
+            directory; use :meth:`Settings.resolve` for project-relative paths).
+
+    Returns:
+        The validated, immutable experiment config.
+
+    Raises:
+        ConfigError: If the file is unreadable, too large, not valid YAML, not a
+            mapping, has duplicate keys, or fails schema validation.
+    """
+    source = Path(path)
+    try:
+        raw = source.read_bytes()
+    except OSError as exc:
+        raise ConfigError(f"cannot read experiment config {source}: {exc.strerror}") from exc
+    if len(raw) > MAX_CONFIG_BYTES:
+        raise ConfigError(f"{source}: larger than {MAX_CONFIG_BYTES} bytes")
+    try:
+        data = yaml.load(raw.decode("utf-8"), Loader=_ConfigLoader)  # noqa: S506 - SafeLoader subclass
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"{source}: not valid UTF-8") from exc
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{source}: invalid YAML: {exc}") from exc
+    if not isinstance(data, Mapping):
+        raise ConfigError(f"{source}: top level must be a mapping, got {type(data).__name__}")
+    return parse_experiment_config(data, source=str(source))
+
+
+def parse_experiment_config(data: Mapping[str, Any], *, source: str = "<data>") -> ExperimentConfig:
+    """Validate already-parsed config data.
+
+    Args:
+        data: Mapping as produced by a YAML/JSON parser.
+        source: Label used in error messages.
+
+    Returns:
+        The validated experiment config.
+
+    Raises:
+        ConfigError: With one line per problem, as ``dotted.location: message``.
+    """
+    try:
+        return ExperimentConfig.model_validate(data)
+    except ValidationError as exc:
+        lines = [
+            f"  {'.'.join(str(part) for part in err['loc']) or '<root>'}: {err['msg']}"
+            for err in exc.errors()
+        ]
+        raise ConfigError(
+            f"{source}: {exc.error_count()} validation error(s)\n" + "\n".join(lines)
+        ) from exc

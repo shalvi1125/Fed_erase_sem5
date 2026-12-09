@@ -20,31 +20,146 @@ fails, and records every step in a tamper-evident audit log.
 ## Status
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Repo skeleton, tooling, CI | done |
+| 0 | Monorepo foundation: config, logging, infra, CI, `GET /health` | done |
 
-Later phases are added one at a time, each verified before the next starts.
+Each later phase is built and verified before the next one starts.
 
-## Development
+## Prerequisites
+- Python **3.11**
+- Docker with Compose v2 (Docker Desktop on Windows/macOS)
+- Git
 
-Requires Python 3.11.
+## Setup: Windows (PowerShell)
+
+Run from the repository root.
+
+```powershell
+py -3.11 -m venv backend\.venv
+backend\.venv\Scripts\python -m pip install -e "backend[dev]"
+backend\.venv\Scripts\python -m federase.core.env_init
+```
+
+`env_init` writes `.env` from `.env.example` with freshly generated database and
+Redis passwords. Then start PostgreSQL and Redis:
+
+```powershell
+cd infra
+docker compose up -d
+docker compose ps
+cd ..
+```
+
+Run the API and check it:
 
 ```powershell
 cd backend
-py -3.11 -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
-.venv\Scripts\ruff format --check .
-.venv\Scripts\ruff check .
-.venv\Scripts\mypy
-.venv\Scripts\pytest
+.venv\Scripts\uvicorn federase.api.main:app
 ```
 
-On Linux/macOS use `python3.11 -m venv .venv` and `.venv/bin/...`.
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health | ConvertTo-Json -Depth 4
+```
+
+> **Long paths:** if `pip install` fails with `WinError 206` / "filename too long",
+> the repository is too deep for Windows' 260-character limit (PyTorch has deep
+> paths). Clone to a short path such as `C:\src\fed-erase`, or enable long-path
+> support (`LongPathsEnabled` in the registry, needs admin).
+
+## Setup: Linux / macOS
+
+```bash
+python3.11 -m venv backend/.venv
+# Linux: add --extra-index-url https://download.pytorch.org/whl/cpu for CPU-only PyTorch
+backend/.venv/bin/python -m pip install -e "backend[dev]"
+backend/.venv/bin/python -m federase.core.env_init
+
+(cd infra && docker compose up -d && docker compose ps)
+
+cd backend
+.venv/bin/uvicorn federase.api.main:app
+# in another terminal
+curl -s http://127.0.0.1:8000/health
+```
+
+## Verify
+
+From `backend/` with the venv active (or prefix the commands with `.venv\Scripts\`
+or `.venv/bin/`):
+
+```bash
+ruff format --check .
+ruff check .
+mypy
+pytest
+```
+
+Integration tests (marked `integration`) talk to the real PostgreSQL and Redis
+from `infra/docker-compose.yml`. When those are not running, the tests are skipped
+with a reason. Set `FEDERASE_REQUIRE_SERVICES=1` (as CI does) to make them fail
+instead. `pytest -m "not integration"` runs only the self-contained tests.
+
+## `GET /health`
+
+Returns `200` when PostgreSQL answers `SELECT 1` and Redis answers an authenticated
+`PING` within `FEDERASE_HEALTH_TIMEOUT_SECONDS`, and `503` otherwise. The body
+gives each dependency's status and measured latency. On failure it names only the
+error class; full details go to the server log. Every response carries an
+`X-Request-ID` header, which also appears in that request's log lines.
+
+## Containerised backend
+
+`docker compose up -d` starts only PostgreSQL and Redis, so port 8000 stays free
+for a local `uvicorn`. To also run the backend image (CPU-only PyTorch, non-root,
+read-only filesystem):
+
+```bash
+cd infra
+docker compose --profile app up -d --build
+```
+
+## Configuration
+
+- **Runtime settings** come from environment variables and the root `.env`.
+  Every variable is documented in [`.env.example`](.env.example), and a test
+  keeps that file in sync with the code. Real environment variables override `.env`.
+- **Experiment configs** are YAML files in `experiments/configs/`, validated
+  strictly: unknown keys, wrong types and duplicate keys are errors.
+  `ExperimentConfig.config_hash()` is a SHA-256 of the validated content and does
+  not change with formatting, key order or explicitly written defaults.
+
+  ```yaml
+  name: bloodmnist-fedavg-iid
+  seed: 1234
+  dataset:
+    name: bloodmnist        # any MedMNIST 2D dataset
+    image_size: 28          # 28 | 64 | 128 | 224
+  federation:
+    num_clients: 5
+    rounds: 10
+    partition: iid          # iid | dirichlet (then set dirichlet_alpha)
+  training:
+    batch_size: 64
+    learning_rate: 1e-3
+    local_epochs: 1
+  ```
+
+- **Seeding:** `federase.core.seeding.seed_everything(seed)` seeds Python, NumPy
+  and PyTorch, and turns on PyTorch's deterministic algorithms.
+
+## Logging
+
+One JSON object per line (`FEDERASE_LOG_FORMAT=console` for development), with
+`request_id` and `experiment_id` attached from context. A redaction step runs
+on every record, including uvicorn and library logs. It masks secrets (by key,
+`SecretStr`, credentials in URLs, bearer tokens, JWTs) and replaces raw data
+(arrays, tensors, images, bytes, long numeric lists, sample-like keys) with a
+shape summary. Tracebacks are logged without local variables.
 
 ## Layout
 ```
 backend/      FastAPI service and ML core (package: federase)
-frontend/     Next.js dashboard
-experiments/  YAML configs and results JSON for reproducible runs
-infra/        Docker Compose and Dockerfiles
-docs/         Design notes
+frontend/     Next.js dashboard (later phase)
+experiments/  configs/ (YAML) and results/ (small JSON summaries only)
+infra/        docker-compose.yml and the backend Dockerfile
+docs/         design notes
 ```

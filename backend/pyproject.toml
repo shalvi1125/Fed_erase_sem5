@@ -8,15 +8,40 @@ version = "0.0.1"
 description = "Resource-adaptive federated unlearning platform (backend)."
 requires-python = ">=3.11,<3.12"
 classifiers = ["Private :: Do Not Upload"]
-# Runtime dependencies are added in the phase that first imports them.
-dependencies = []
+# Pinning policy: lower bound = version verified in this repo.
+# Upper bound = next major for >=1.0 packages; next minor for 0.x packages and for
+# packages whose minors are known to break (sqlalchemy, torch/torchvision, mypy).
+dependencies = [
+    # API. flwr 1.45 pins fastapi 0.138.x, uvicorn 0.49.x and starlette 1.3.x for its
+    # own server, so these follow flwr while both share one environment.
+    "fastapi>=0.138,<0.139",
+    "uvicorn[standard]>=0.49,<0.50",
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    # Persistence / queue
+    "sqlalchemy>=2.1,<2.2",
+    "alembic>=1.20,<2",
+    "psycopg[binary]>=3.3,<4",
+    "redis>=8.2,<9",
+    # ML (torchvision 0.29.x is built against torch 2.15.x exactly)
+    "torch>=2.15,<2.16",
+    "torchvision>=0.29,<0.30",
+    "flwr>=1.45,<2",
+    "medmnist>=3.0.2,<4",
+    "numpy>=2.4,<3",
+    # Config / logging
+    "pyyaml>=6.0.2,<7",
+    "structlog>=26.1,<27",
+]
 
 [project.optional-dependencies]
 dev = [
-    "ruff>=0.8",
-    "mypy>=1.13",
-    "pytest>=8.3",
-    "pytest-cov>=6.0",
+    "pytest>=9.2,<10",
+    "pytest-cov>=7.1,<8",
+    "httpx2>=2.18,<3",  # starlette 1.3's TestClient deprecates httpx in favour of httpx2
+    "ruff>=0.17,<0.18",
+    "mypy>=2.4,<2.5",
+    "types-PyYAML>=6.0.12",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -48,7 +73,7 @@ select = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D", "S101"]
+"tests/**" = ["D", "S101", "S105", "S106", "S311", "S603"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
@@ -56,10 +81,27 @@ python_version = "3.11"
 strict = true
 files = ["federase", "tests"]
 warn_unreachable = true
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[[tool.mypy.overrides]]
+module = ["medmnist", "medmnist.*"]
+ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 xfail_strict = true
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # Third-party only: starlette 1.3 still uses an alias that anyio 4.16 deprecates.
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning:starlette.*",
+]
+markers = [
+    "integration: needs the real PostgreSQL and Redis from infra/docker-compose.yml",
+]
