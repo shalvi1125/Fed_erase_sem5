@@ -1,0 +1,47 @@
+/*
+ * FedErase design tokens: the ONE place colours, type, radii and glows are defined.
+ * Tailwind utilities (bg-ink-900, text-glow-300, ...) and the 3D scenes (via
+ * readToken() in src/lib/tokens.ts) both read these variables.
+ *
+ * Re-sampled from the design-reference frames (docs/design-reference/README.md):
+ *   page background  #000312 / #000218   (prompt start: #02030A)
+ *   hero glow field  #010929 / #040C2C   (prompt start: #050A1E)
+ *   cube blue        #2771E8, bright edge #2F9EFF (prompt start: #1F3FFF / #4F8BFF)
+ *   bloom core       #7AFEFE (video-compressed; toned to #BFEFFF)
+ *   mosaic indigo    #190B84, contact pill #D0DFF4, footer #000000
+ */
+@theme static {
+  --color-ink-950: #000000;
+  --color-ink-900: #000312;
+  --color-ink-850: #010720;
+  --color-ink-800: #040c2c;
+  --color-navy-700: #0a1552;
+  --color-indigo-600: #190b84;
+  --color-blue-700: #1f3fff;
+  --color-blue-500: #2771e8;
+  --color-blue-400: #2f9eff;
+  --color-blue-300: #4f8bff;
+  --color-glow-300: #6fb7ff;
+  --color-glow-100: #bfefff;
+  --color-pearl: #d0dff4;
+  --color-text: #f4f7ff;
+  --color-text-muted: rgb(244 247 255 / 0.64);
+  --color-text-dim: rgb(244 247 255 / 0.4);
+  --color-line: rgb(168 196 255 / 0.16);
+  --color-line-strong: rgb(168 196 255 / 0.32);
+  --color-success: #5cf2b5;
+  --color-warning: #ffc46b;
+  --color-danger: #ff6b86;
+
+  --font-sans: var(--font-inter-tight), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument-serif), ui-serif, Georgia, serif;
+
+  --radius-glass: 22px;
+  --radius-pill: 999px;
+
+  --shadow-glow: 0 0 22px rgb(79 139 255 / 0.55), 0 0 64px rgb(31 63 255 / 0.35);
+  --shadow-glow-soft: 0 0 18px rgb(111 183 255 / 0.28);
+  --shadow-glass: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 30px 80px -30px rgb(0 0 0 / 0.85);
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}

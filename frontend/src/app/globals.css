@@ -1,0 +1,66 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+@import "lenis/dist/lenis.css";
+
+@layer base {
+  html {
+    background: var(--color-ink-900);
+    color: var(--color-text);
+    color-scheme: dark;
+  }
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    letter-spacing: -0.01em;
+  }
+  ::selection {
+    background: rgb(47 158 255 / 0.45);
+    color: var(--color-text);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-glow-300);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+}
+
+/* Frosted glass with a thin light border (reference: cards, nav pills, rail). */
+@utility glass {
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.02) 55%),
+    rgb(6 14 52 / 0.38);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-glass);
+}
+
+/* Italic serif accent: exactly one word per headline. */
+@utility accent {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+}
+
+@utility text-balance-safe {
+  text-wrap: balance;
+}
+
+/* Subtle radial glow field behind content (reference hero background). */
+@utility glow-field {
+  background:
+    radial-gradient(60% 55% at 50% 42%, rgb(13 40 140 / 0.55), transparent 70%),
+    radial-gradient(120% 90% at 50% 0%, var(--color-ink-800), var(--color-ink-900) 70%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

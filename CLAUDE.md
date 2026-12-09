@@ -87,6 +87,9 @@ repo path is too deep for PyTorch; use a short path or enable long paths. The sa
 limit hits `run_baselines`: its deepest file is ~105 chars below the repo root
 (`checkpoints/<run_id>/contributions/round_NNN/<client>.pt` + temp suffix), so keep
 the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short path.
+Frontend (from `frontend/`, Node 22): `npm ci`, `cp .env.example .env.local`, `npm run
+dev` (API on :8000 first), `npm run check` (API types vs `docs/openapi.json`, tsc,
+eslint, vitest), `npm run build`; `npm run gen:api` after `export-openapi`.
 
 ## Where things live
 - Settings + experiment YAML schema + config hash + paths: `federase/core/config.py`
@@ -132,6 +135,13 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
 - Jobs: queue/scheduling locks `jobs/queue.py`, runner thread `jobs/runner.py`,
   persistent events `jobs/events.py`, handlers `jobs/{training,unlearn}.py`, deletion
   workflow `jobs/deletions.py`. CLI: `federase/cli.py`.
+- Frontend (`frontend/src/`): tokens `styles/tokens.css` (+ `lib/tokens.ts` for WebGL);
+  env `lib/env.ts`; typed client + refresh/step-up retry `lib/api/`; in-memory session
+  `lib/auth/`; roles/nav `lib/roles.ts`; landing `components/landing/` (scroll state
+  `story.ts`, sections, R3F scenes in `scene/`, static fallbacks `static-art.tsx`);
+  chrome (nav, meter, rail, hint) `components/chrome/`; auth screens + step-up modal
+  `components/auth/`; app shell + pages `components/app/`, `app/app/`. Style
+  reference: `docs/design-reference/README.md` (frames stay local, git-ignored).
 
 ## Conventions
 - Dependency pins: lower bound = verified version; upper = next major (next minor for
@@ -159,6 +169,11 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
   (`append_audit`); auth failures are audited too, so commit before raising.
 - Schema changes need an Alembic revision (`test_db_schema` compares models with the
   migrated DB). Tests needing a privileged DB (tamper) make their own scratch DB.
+- Frontend: no mock data anywhere (only `src/test/` fakes fetch). Every screen has
+  loading, empty and error states. The access token never touches storage; the
+  refresh cookie is SameSite=Strict, so app and API must be same-site. Client-only
+  pages get their tab title from a tiny server `layout.tsx`. Scene code mutates
+  three.js objects in `useFrame` (eslint `react-hooks/immutability` is off there only).
 - Line endings are LF (`.gitattributes`). Checkpoints, datasets and non-JSON results
   are git-ignored (verified by `tests/test_repo_contracts.py::test_gitignore`).
 
@@ -192,3 +207,10 @@ the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short pa
   gap-free job events over SSE with Last-Event-ID; deletion workflow with four-eyes
   approval, promotion only on pass, secure delta erasure; append-only hash-chained
   audit log with verification; CLI + `bootstrap_demo`; OpenAPI snapshot.
+- Prompt 5 (frontend): Next.js 16 App Router + Tailwind 4; scroll-driven landing (GSAP
+  ScrollTrigger + Lenis, one lazy R3F canvas with bloom: cube assembly, cards, split,
+  arcs/star/warp, cube grid, mosaic, dotted globe) with reduced-motion, no-WebGL and
+  mobile-lite fallbacks; real request-access form and `/health` badge; login, MFA
+  verify/enrol (QR), invite accept, session-expired, step-up modal; role-aware app
+  shell (overview, models, jobs, deletions, audit, admin) with the MedMNIST banner;
+  types from OpenAPI; vitest suite; frontend CI workflow.

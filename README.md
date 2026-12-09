@@ -25,11 +25,13 @@ fails, and records every step in a tamper-evident audit log.
 | 2 | Non-IID partitions, late joiners, canaries, contribution tracking, unlearning baselines | done |
 | 3 | FedErase method, resource-aware policy, verification, escalation ladder, reports | done |
 | 4 | Secure API: invitations, Argon2id + TOTP MFA, rotating refresh tokens, tenant scoping, jobs with SSE events, four-eyes deletion workflow, hash-chained audit log | done |
+| 5 | Next.js frontend: scroll-driven 3D landing page, request-access form, auth screens (login, MFA, invite, step-up), role-aware app shell | done |
 
 Each later phase is built and verified before the next one starts.
 
 ## Prerequisites
 - Python **3.11**
+- Node.js **22** (frontend)
 - Docker with Compose v2 (Docker Desktop on Windows/macOS)
 - Git
 
@@ -167,6 +169,51 @@ python -m federase.ml.scripts.bootstrap_demo --admin-email you@example.org \
 It registers hospitals A, B and C, prints each invitation link once and queues a
 training job on `pathmnist_unlearning_demo.yaml`.
 
+## Frontend
+
+Next.js (App Router, TypeScript strict), Tailwind, GSAP ScrollTrigger + Lenis, React
+Three Fiber + drei + postprocessing, Framer Motion, TanStack Query, react-hook-form +
+zod. API types are generated from [docs/openapi.json](docs/openapi.json).
+
+```bash
+cd frontend
+npm ci
+cp .env.example .env.local   # NEXT_PUBLIC_API_BASE_URL, optional NEXT_PUBLIC_GITHUB_URL
+npm run dev                  # http://localhost:3000 (start the API on :8000 first)
+npm run check                # API types current + typecheck + lint + unit tests
+npm run build && npm start   # production build
+npm run gen:api              # after `export-openapi` changes the contract
+```
+
+- **Fonts:** Inter Tight (neo-grotesque sans) and Instrument Serif italic (one accent
+  word per headline), both free on Google Fonts, self-hosted by `next/font`.
+- **Design:** style reference and tokens in
+  [docs/design-reference/README.md](docs/design-reference/README.md); every colour
+  is a CSS variable in `frontend/src/styles/tokens.css`.
+- **Landing:** one fixed, lazily loaded WebGL canvas behind scroll-pinned sections.
+  Reduced motion, missing WebGL or a canvas error switch to static SVG/CSS art; phones
+  and coarse pointers get a lite scene (no post-processing, fewer instances).
+- **Real data only:** the request-access form posts to `POST /public/access-requests`
+  (validation, success, error and rate-limit states); the footer badge polls
+  `GET /health`. There are no stats, logos, testimonials or social icons; the Source
+  link appears only when `NEXT_PUBLIC_GITHUB_URL` is set.
+- **Auth:** the access token lives in memory only; a single-flight silent refresh
+  uses the httpOnly cookie. Routes under `/app` redirect to `/login?next=...`; MFA
+  verify and enrolment (QR + setup key), invite acceptance, a session-expired page and
+  a reusable step-up modal (opened automatically on `403 X-Step-Up-Required`).
+  The backend issues no recovery codes, and the enrolment screen says so.
+- **Cookies across origins:** the refresh cookie is `SameSite=Strict`, so the app and
+  the API must be same-site (localhost:3000 + localhost:8000 works). In production,
+  serve both under one domain (reverse proxy) and set `FEDERASE_FRONTEND_ORIGIN`.
+- **Windows:** keep the repo path short (see the long-paths note above); `node_modules`
+  paths are deep.
+
+Known differences from the style reference (checked side by side at 1280x720): the
+enlarged cube is a lit rounded cube rather than a flat translucent diamond; the cube
+grid reads paler than the reference's deep blue; the right rail holds two real
+actions instead of social icons; "Sign up" is "Request access" because there is no
+public sign-up; the reference's product-terminal segment is omitted (no mock UI).
+
 ## Configuration
 
 - **Runtime settings** come from environment variables and the root `.env`.
@@ -290,7 +337,7 @@ shape summary. Tracebacks are logged without local variables.
 ## Layout
 ```
 backend/      FastAPI service and ML core (package: federase)
-frontend/     Next.js dashboard (later phase)
+frontend/     Next.js app: landing page, auth screens, dashboard shell
 experiments/  configs/ (YAML) and results/ (small JSON summaries only)
 infra/        docker-compose.yml and the backend Dockerfile
 docs/         design notes

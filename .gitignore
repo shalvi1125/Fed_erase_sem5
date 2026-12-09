@@ -56,6 +56,10 @@ next-env.d.ts
 playwright-report/
 test-results/
 
+# --- Design reference: third-party frames stay local; only the README is tracked
+docs/design-reference/*
+!docs/design-reference/README.md
+
 # --- OS / editors ------------------------------------------------------------
 .DS_Store
 Thumbs.db
