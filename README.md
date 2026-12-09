@@ -213,7 +213,7 @@ When the config's `unlearning` section names a `policy_file` and a
 calibrated subtraction of the target's deltas (line search on the remaining
 hospitals' validation data only), then a few FedAvg repair rounds that stop
 early once validation accuracy recovers. `--seeds 42 43 44` repeats the whole
-comparison per seed and writes `<UTC time>_<name>-seeds/summary.json` with
+comparison per seed and writes `<UTC time>_seed-summary/summary.json` with
 mean and sample standard deviation.
 
 `run_unlearning` runs the escalation ladder: FedErase, then extra repair,

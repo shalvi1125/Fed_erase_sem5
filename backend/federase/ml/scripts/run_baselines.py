@@ -115,7 +115,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if len(outcomes) > 1:
         summary = aggregate_comparisons([o.results for o in outcomes])
-        out = settings.experiments_dir / "results" / f"{started:%Y%m%dT%H%M%SZ}_{config.name}-seeds"
+        # Short name: the summary records the config; deep repo paths hit Windows MAX_PATH.
+        out = settings.experiments_dir / "results" / f"{started:%Y%m%dT%H%M%SZ}_seed-summary"
         out.mkdir(parents=True, exist_ok=False)
         write_json(
             out / "summary.json",

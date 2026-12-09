@@ -1,0 +1,117 @@
+{
+  "strategy": "preset",
+  "seed": 1424367180,
+  "index_space": "pathmnist/train (official split indices)",
+  "num_clients": 3,
+  "total_samples": 20000,
+  "partition_sha256": "74e7f72f6847529369f43e97a2ae1c06f5427820c01300198dbda9298dc58c16",
+  "clients": {
+    "hospital_a": {
+      "num_samples": 7142,
+      "class_histogram": [
+        999,
+        971,
+        1104,
+        351,
+        866,
+        1302,
+        811,
+        310,
+        428
+      ],
+      "indices_sha256": "8a2eab4f01dee987e7a18b5121b163db2c6ed78ee4848a80f4d2627a96b3a2a0"
+    },
+    "hospital_b": {
+      "num_samples": 7143,
+      "class_histogram": [
+        999,
+        971,
+        1105,
+        351,
+        867,
+        1302,
+        811,
+        310,
+        427
+      ],
+      "indices_sha256": "494289456e6521fddd74b65784a8bda51cec14aa0dff4d37964e295b42d55320"
+    },
+    "hospital_c": {
+      "num_samples": 5715,
+      "class_histogram": [
+        105,
+        102,
+        116,
+        1639,
+        91,
+        137,
+        85,
+        1445,
+        1995
+      ],
+      "indices_sha256": "7651797b380338e6d8d1430ffaae4bd7e9aa08f8d1ee7a31719ca38236800765"
+    }
+  },
+  "dirichlet_alpha": null,
+  "preset": "distinct_c",
+  "join_rounds": {
+    "hospital_a": 1,
+    "hospital_b": 1,
+    "hospital_c": 3
+  },
+  "validation": {
+    "rule": "official val split divided per class by each hospital's training class share",
+    "clients": {
+      "hospital_a": {
+        "num_samples": 3572,
+        "class_histogram": [
+          495,
+          502,
+          547,
+          173,
+          423,
+          643,
+          417,
+          157,
+          215
+        ],
+        "indices_sha256": "24073744a9cf8fae72c670abebfdc90f378de5dd6f23f6127ad7519d77a61705"
+      },
+      "hospital_b": {
+        "num_samples": 3572,
+        "class_histogram": [
+          494,
+          502,
+          548,
+          174,
+          423,
+          643,
+          416,
+          157,
+          215
+        ],
+        "indices_sha256": "8c1283d66ebc2d2e5adbb2ab68ef8dc907e1493b91c2c1292c5774a4d9882325"
+      },
+      "hospital_c": {
+        "num_samples": 2860,
+        "class_histogram": [
+          52,
+          53,
+          57,
+          809,
+          44,
+          68,
+          44,
+          731,
+          1002
+        ],
+        "indices_sha256": "1554559e21a195cd6597afbc010652df5e2cab2205a97bd8bc85fd1100b42bbf"
+      }
+    }
+  },
+  "canary": {
+    "count": 286,
+    "label": 0,
+    "train_indices_sha256": "d7806f6fd68af5c040179e81daeba4346072d7f70ada03d0cf984661f557d2da"
+  }
+}
