@@ -21,6 +21,7 @@ fails, and records every step in a tamper-evident audit log.
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Monorepo foundation: config, logging, infra, CI, `GET /health` | done |
+| 1 | PathMNIST centralized baseline and simulated 3-hospital FedAvg (plain PyTorch) | done |
 
 Each later phase is built and verified before the next one starts.
 
@@ -128,23 +129,54 @@ docker compose --profile app up -d --build
   not change with formatting, key order or explicitly written defaults.
 
   ```yaml
-  name: bloodmnist-fedavg-iid
-  seed: 1234
+  schema_version: 2
+  kind: fedavg              # fedavg | centralized (centralized has no federation section)
+  name: pathmnist-fedavg-quick
+  seed: 42
   dataset:
-    name: bloodmnist        # any MedMNIST 2D dataset
-    image_size: 28          # 28 | 64 | 128 | 224
-  federation:
-    num_clients: 5
-    rounds: 10
-    partition: iid          # iid | dirichlet (then set dirichlet_alpha)
+    name: pathmnist         # single-label MedMNIST 2D dataset, official splits
+    max_train_samples: 20000  # optional seeded subset of the train split
+    augment: true           # random flips on training batches only
+  model: {width: 16, dropout: 0.2}
   training:
-    batch_size: 64
-    learning_rate: 1e-3
-    local_epochs: 1
+    epochs: 1               # total epochs (centralized) or local epochs per round (fedavg)
+    batch_size: 128
+    learning_rate: 1.0e-3
+    optimizer: adam         # adam | sgd (then momentum)
+  federation:
+    num_clients: 3          # hospital_a, hospital_b, hospital_c
+    rounds: 5
+    partition: iid
+  runtime: {device: auto}   # auto = CUDA if available, else CPU
   ```
 
 - **Seeding:** `federase.core.seeding.seed_everything(seed)` seeds Python, NumPy
   and PyTorch, and turns on PyTorch's deterministic algorithms.
+
+## Experiments
+
+The dataset is PathMNIST (9 tissue classes, 28x28 RGB, official
+train/val/test splits) from the `medmnist` package. On first use it is
+downloaded (196 MB, MD5-checked) into `data/medmnist/`, which git ignores.
+The "hospitals" are seeded IID partitions of its training split.
+
+```powershell
+cd backend
+python -m federase.ml.scripts.run_baseline --config ../experiments/configs/pathmnist_centralized_quick.yaml
+python -m federase.ml.scripts.run_fedavg   --config ../experiments/configs/pathmnist_fedavg_quick.yaml
+```
+
+Each run writes `experiments/results/<UTC time>_<name>/results.json`. It records
+the config and its hash, the seed, the git commit (flagged if the tree is dirty),
+the device and library versions, timings, per-epoch or per-round validation
+metrics, per-client metrics (samples, loss, update L2 norm, training time) and
+test metrics. FedAvg runs also write `partition.json`: per-hospital counts,
+class histograms and index hashes. Checkpoints go to `checkpoints/<run id>/`
+(git-ignored). Each has a weights file plus a metadata JSON, both covered by
+SHA-256, and loading refuses a checkpoint whose hash does not match. The
+`*_quick` configs run in a few minutes on a laptop CPU. The `*_full` configs
+use all 89,996 training images. Each centralized/FedAvg pair shares a seed,
+initial weights, model, optimiser and number of passes over the data.
 
 ## Logging
 

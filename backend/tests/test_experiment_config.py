@@ -19,6 +19,7 @@ from federase.core.config import (
 )
 
 VALID_YAML = """\
+kind: fedavg
 name: bloodmnist-fedavg-iid
 seed: 1234
 description: test fixture
@@ -28,9 +29,9 @@ federation:
   num_clients: 5
   rounds: 10
 training:
+  epochs: 1
   batch_size: 64
   learning_rate: 1e-3
-  local_epochs: 1
 """
 
 WriteConfig = Callable[[str | bytes], Path]
@@ -73,11 +74,16 @@ def test_loads_valid_yaml_and_applies_defaults(write_config: WriteConfig) -> Non
 
     assert config.name == "bloodmnist-fedavg-iid"
     assert config.seed == 1234
-    assert config.schema_version == 1
+    assert config.schema_version == 2
+    assert config.kind == "fedavg"
     assert config.dataset.name == "bloodmnist"
     assert config.dataset.image_size == 28
+    assert config.dataset.max_train_samples is None
+    assert config.federation is not None
     assert config.federation.partition == "iid"
-    assert config.federation.dirichlet_alpha is None
+    assert config.model.name == "small_cnn"
+    assert config.training.optimizer == "adam"
+    assert config.runtime.device == "auto"
     assert config.training.learning_rate == 0.001
     assert isinstance(config.training.learning_rate, float)
 
@@ -88,20 +94,37 @@ def test_exponent_without_dot_is_a_float(write_config: WriteConfig) -> None:
     assert config.training.learning_rate == 0.0005
 
 
-def test_dirichlet_partition_with_alpha(write_config: WriteConfig) -> None:
-    text = VALID_YAML.replace(
-        "  rounds: 10\n", "  rounds: 10\n  partition: dirichlet\n  dirichlet_alpha: 0.5\n"
-    )
-    config = load_experiment_config(write_config(text))
-    assert config.federation.partition == "dirichlet"
-    assert config.federation.dirichlet_alpha == 0.5
+def test_centralized_config_has_no_federation_section() -> None:
+    data = valid_data()
+    del data["federation"]
+    data["kind"] = "centralized"
+    config = parse_experiment_config(data)
+    assert config.kind == "centralized"
+    assert config.federation is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "keep_federation", "message"),
+    [
+        ("fedavg", False, "kind 'fedavg' requires a federation section"),
+        ("centralized", True, "kind 'centralized' must not have a federation section"),
+    ],
+)
+def test_kind_and_federation_section_must_agree(
+    kind: str, keep_federation: bool, message: str
+) -> None:
+    data = valid_data()
+    data["kind"] = kind
+    if not keep_federation:
+        del data["federation"]
+    with pytest.raises(ConfigError, match=message):
+        parse_experiment_config(data)
 
 
 def test_yaml_merge_keys_are_supported(write_config: WriteConfig) -> None:
-    text = VALID_YAML.replace(
-        "training:\n  batch_size: 64\n",
-        "base: &base\n  batch_size: 64\ntraining:\n  <<: *base\n",
-    ).replace("description: test fixture\n", "description: merge\n")
+    old = "training:\n  epochs: 1\n"
+    assert old in VALID_YAML
+    text = VALID_YAML.replace(old, "base: &base\n  epochs: 1\ntraining:\n  <<: *base\n")
     # 'base' is not a schema key, so it must be rejected even though the merge worked.
     with pytest.raises(ConfigError, match=r"base: Extra inputs are not permitted"):
         load_experiment_config(write_config(text))
@@ -139,13 +162,16 @@ def test_dataset_names_match_installed_medmnist() -> None:
         ("federation.rounds", "10", "federation.rounds"),
         ("training.batch_size", True, "training.batch_size"),
         ("training.batch_size", 64.0, "training.batch_size"),
-        ("schema_version", 2, "schema_version"),
+        ("schema_version", 1, "schema_version"),
+        ("kind", "fedprox", "kind"),
+        ("training.optimizer", "rmsprop", "training.optimizer"),
+        ("dataset.max_train_samples", 10, "dataset.max_train_samples"),
+        ("federation.num_clients", 27, "federation.num_clients"),
+        # not implemented yet, so not accepted
+        ("federation.partition", "dirichlet", "federation.partition"),
         # unknown keys are errors, not ignored
-        ("training.optimizer", "sgd", "training.optimizer"),
+        ("training.local_epochs", 1, "training.local_epochs"),
         ("unexpected", 1, "unexpected"),
-        # cross-field rules
-        ("federation.partition", "dirichlet", "federation"),
-        ("federation.dirichlet_alpha", 0.5, "federation"),
     ],
 )
 def test_invalid_values_report_their_location(dotted: str, value: Any, location: str) -> None:

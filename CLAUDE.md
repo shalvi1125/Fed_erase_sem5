@@ -46,7 +46,7 @@ animated visualization of the unlearning process driven by REAL backend events.
 fed-erase/
   backend/
     federase/
-      ml/{datasets,models,training,federated,contribution,resources,unlearning}/
+      ml/{datasets,models,training,federated,contribution,resources,unlearning,scripts}/
       api/{routes,schemas,deps}/
       core/        (config, logging, security)
       db/          (models, migrations)
@@ -71,6 +71,9 @@ cd infra; docker compose up -d                           # postgres + redis (hea
 Checks (from `backend/`): `ruff format --check .`, `ruff check .`, `mypy`, `pytest`.
 Run API (from `backend/`): `uvicorn federase.api.main:app`, then GET /health.
 Containerised backend: `docker compose --profile app up -d --build` (in `infra/`).
+Experiments (from `backend/`): `python -m federase.ml.scripts.run_baseline --config
+../experiments/configs/pathmnist_centralized_quick.yaml` (and `run_fedavg` with a
+`kind: fedavg` config). First run downloads PathMNIST (196 MB) to `data/medmnist/`.
 Integration tests skip when services are down; `FEDERASE_REQUIRE_SERVICES=1` makes
 them fail instead (CI sets it). Windows: if pip hits WinError 206 (MAX_PATH), the
 repo path is too deep for PyTorch; use a short path or enable long paths.
@@ -80,6 +83,13 @@ repo path is too deep for PyTorch; use a short path or enable long paths.
 - Seeding (imports torch; keep it out of config): `federase/core/seeding.py`
 - Logging + redaction (rule 3 enforcement): `federase/core/logging.py`
 - App factory / ASGI entry: `federase/api/app.py` / `federase/api/main.py`
+- Run orchestration + results.json: `federase/ml/experiment.py`; git/env provenance:
+  `federase/core/provenance.py`; CLI scripts: `federase/ml/scripts/`
+- FedAvg simulation + contribution-tracker hook (`run_fedavg(tracker=...)`, called with
+  each `ClientUpdate` before aggregation): `federase/ml/federated/fedavg.py`
+- Checkpoints (weights + metadata JSON, SHA-256 verified before unpickling):
+  `federase/ml/training/checkpoint.py`. Offline tools use `CoreSettings`
+  (`load_core_settings()`), which needs no DB/Redis secrets.
 - `.env.example` must list every Settings variable with a comment above it
   (enforced by `tests/test_repo_contracts.py`).
 
@@ -92,6 +102,13 @@ repo path is too deep for PyTorch; use a short path or enable long paths.
 - `ExperimentConfig` is strict (no coercion, no unknown keys). Changing its fields
   changes every config hash: bump `schema_version` and update the golden test.
 - Never log raw samples or secrets; log shapes and counts. Bulk numbers go in results JSON.
+- Randomness: sub-tasks get their own stream via `derive_seed(seed, *parts)` (SHA-256,
+  not `hash()`). A FedAvg client's update depends only on the global weights, its own
+  data and `derive_seed(seed, "fedavg", client_id, round)` (tested), so one client's
+  contribution can be replayed or dropped. Clients are stateless between rounds.
+- Clients never pool raw data: normalisation comes from summed per-client
+  `ChannelMoments`. Partitions are recorded as official train-split indices (hashes
+  and histograms only in `partition.json`).
 - Line endings are LF (`.gitattributes`). Checkpoints, datasets and non-JSON results
   are git-ignored (verified by `tests/test_repo_contracts.py::test_gitignore`).
 
@@ -100,3 +117,8 @@ repo path is too deep for PyTorch; use a short path or enable long paths.
   experiment configs with deterministic hashing, seeding, redacting structlog JSON
   logging with request/experiment IDs, docker compose (postgres, redis, backend),
   CI, FastAPI app with only GET /health (real DB + Redis checks).
+- Phase 1 (baseline + FedAvg): config schema v2 (`kind`, model, runtime; Dirichlet
+  removed until implemented); PathMNIST loader (official splits, uint8 in memory,
+  flips), GroupNorm CNN, trainer/evaluator, hashed checkpoints, seeded IID
+  partitioner (hospital_a/b/c), plain-PyTorch FedAvg with tracker hook, run scripts
+  writing results.json. Quick configs run in minutes on CPU.

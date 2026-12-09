@@ -4,6 +4,7 @@ Kept separate from :mod:`federase.core.config` so that loading settings (e.g. in
 the API process) does not import PyTorch.
 """
 
+import hashlib
 import os
 import random
 from typing import Final
@@ -11,10 +12,20 @@ from typing import Final
 import numpy as np
 import torch
 
-__all__ = ["MAX_SEED", "seed_everything"]
+__all__ = ["MAX_SEED", "derive_seed", "seed_everything"]
 
 MAX_SEED: Final = 2**32 - 1
 """Largest seed accepted by every seeded library (NumPy's legacy RNG is 32-bit)."""
+
+
+def derive_seed(base_seed: int, *parts: object) -> int:
+    """Derive an independent, reproducible seed for a sub-task, e.g. one client in one round.
+
+    Uses SHA-256 rather than ``hash()``, so the result does not depend on the
+    process's hash seed.
+    """
+    material = ":".join([str(base_seed), *(str(part) for part in parts)]).encode()
+    return int.from_bytes(hashlib.sha256(material).digest()[:4], "big")
 
 
 def seed_everything(seed: int, *, deterministic_algorithms: bool = True) -> None:

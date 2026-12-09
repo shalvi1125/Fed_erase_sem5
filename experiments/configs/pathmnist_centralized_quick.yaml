@@ -1,0 +1,19 @@
+# Centralized baseline, quick (CPU: minutes). Pairs with pathmnist_fedavg_quick.yaml:
+# same seed, data subset, initial weights, model, optimiser and total passes over the data.
+schema_version: 2
+kind: centralized
+name: pathmnist-centralized-quick
+description: PathMNIST centralized baseline on a seeded 20k subset of the official train split.
+seed: 42
+dataset:
+  name: pathmnist
+  max_train_samples: 20000   # seeded subset of the 89,996 official training images
+  augment: true              # random flips, training batches only
+model:
+  width: 16
+  dropout: 0.2
+training:
+  epochs: 5
+  batch_size: 128
+  learning_rate: 1.0e-3
+  optimizer: adam

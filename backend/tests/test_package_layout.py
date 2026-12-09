@@ -17,6 +17,7 @@ LAYOUT_SUBPACKAGES = [
     "federase.ml.contribution",
     "federase.ml.resources",
     "federase.ml.unlearning",
+    "federase.ml.scripts",
     "federase.api",
     "federase.api.routes",
     "federase.api.schemas",

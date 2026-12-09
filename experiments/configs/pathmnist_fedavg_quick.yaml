@@ -1,0 +1,23 @@
+# Simulated FedAvg, quick (CPU: minutes). 3 hospitals = seeded IID partitions of the same
+# 20k subset used by pathmnist_centralized_quick.yaml; 5 rounds x 1 local epoch = 5 passes.
+schema_version: 2
+kind: fedavg
+name: pathmnist-fedavg-quick
+description: PathMNIST FedAvg over 3 simulated hospitals (IID) on a seeded 20k train subset.
+seed: 42
+dataset:
+  name: pathmnist
+  max_train_samples: 20000
+  augment: true
+model:
+  width: 16
+  dropout: 0.2
+training:
+  epochs: 1                  # local epochs per round
+  batch_size: 128
+  learning_rate: 1.0e-3
+  optimizer: adam
+federation:
+  num_clients: 3             # hospital_a, hospital_b, hospital_c
+  rounds: 5
+  partition: iid

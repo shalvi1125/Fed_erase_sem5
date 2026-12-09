@@ -40,17 +40,21 @@ __all__ = [
     "MEDMNIST_2D_DATASETS",
     "PROJECT_ROOT_ENV",
     "ConfigError",
+    "CoreSettings",
     "DatasetConfig",
     "ExperimentConfig",
     "FederationConfig",
     "LogFormat",
     "LogLevel",
+    "ModelConfig",
+    "RuntimeConfig",
     "Settings",
     "TrainingConfig",
     "canonical_json",
     "config_hash",
     "discover_project_root",
     "get_settings",
+    "load_core_settings",
     "load_experiment_config",
     "load_settings",
     "parse_experiment_config",
@@ -127,14 +131,12 @@ def resolve_path(path: str | os.PathLike[str], root: Path) -> Path:
 # ------------------------------------------------------------------------ settings
 
 
-class Settings(BaseSettings):
-    """Process-wide runtime settings.
+class CoreSettings(BaseSettings):
+    """Environment, logging and directory settings, with no service credentials.
 
-    Sources, highest priority first: constructor arguments, environment
-    variables, the ``.env`` file, field defaults. FedErase-specific variables use
-    the ``FEDERASE_`` prefix; PostgreSQL and Redis use the ``POSTGRES_*`` and
-    ``REDIS_*`` names that the official container images also read, so a single
-    ``.env`` drives both the containers and the backend.
+    Enough for offline tools such as the training scripts, which must not need
+    database or Redis secrets. Sources, highest priority first: constructor
+    arguments, environment variables, the ``.env`` file, field defaults.
     """
 
     model_config = SettingsConfigDict(
@@ -158,6 +160,31 @@ class Settings(BaseSettings):
         default=Path("experiments"), description="Experiment configs/ and results/."
     )
     checkpoints_dir: Path = Field(default=Path("checkpoints"), description="Model checkpoints.")
+
+    @field_validator("project_root", mode="after")
+    @classmethod
+    def _absolute_root(cls, value: Path) -> Path:
+        return value.expanduser().resolve()
+
+    @field_validator("data_dir", "experiments_dir", "checkpoints_dir", mode="after")
+    @classmethod
+    def _resolve_against_root(cls, value: Path, info: ValidationInfo) -> Path:
+        root = info.data.get("project_root")
+        return resolve_path(value, root) if isinstance(root, Path) else value
+
+    def resolve(self, path: str | os.PathLike[str]) -> Path:
+        """Resolve ``path`` against this configuration's project root."""
+        return resolve_path(path, self.project_root)
+
+
+class Settings(CoreSettings):
+    """Full runtime settings for the API: core settings plus PostgreSQL and Redis.
+
+    FedErase-specific variables use the ``FEDERASE_`` prefix; PostgreSQL and Redis
+    use the ``POSTGRES_*`` and ``REDIS_*`` names that the official container
+    images also read, so a single ``.env`` drives both the containers and the backend.
+    """
+
     health_timeout_seconds: float = Field(
         default=2.0, gt=0, le=30, description="Per-dependency timeout for GET /health."
     )
@@ -174,17 +201,6 @@ class Settings(BaseSettings):
     redis_port: int = Field(default=6379, ge=1, le=65535, validation_alias="REDIS_PORT")
     redis_password: SecretStr = Field(validation_alias="REDIS_PASSWORD")
     redis_db: int = Field(default=0, ge=0, le=15, validation_alias="REDIS_DB")
-
-    @field_validator("project_root", mode="after")
-    @classmethod
-    def _absolute_root(cls, value: Path) -> Path:
-        return value.expanduser().resolve()
-
-    @field_validator("data_dir", "experiments_dir", "checkpoints_dir", mode="after")
-    @classmethod
-    def _resolve_against_root(cls, value: Path, info: ValidationInfo) -> Path:
-        root = info.data.get("project_root")
-        return resolve_path(value, root) if isinstance(root, Path) else value
 
     @field_validator("postgres_password", "redis_password", mode="after")
     @classmethod
@@ -205,9 +221,10 @@ class Settings(BaseSettings):
                     )
         return self
 
-    def resolve(self, path: str | os.PathLike[str]) -> Path:
-        """Resolve ``path`` against this configuration's project root."""
-        return resolve_path(path, self.project_root)
+
+def load_core_settings(**overrides: Any) -> CoreSettings:
+    """Build :class:`CoreSettings` from the environment and ``<project root>/.env``."""
+    return CoreSettings(_env_file=discover_project_root() / ".env", **overrides)
 
 
 def load_settings(**overrides: Any) -> Settings:
@@ -261,47 +278,75 @@ class _StrictModel(BaseModel):
 
 
 class DatasetConfig(_StrictModel):
-    """Which public MedMNIST dataset the simulated hospitals partition."""
+    """Which public MedMNIST dataset is used, with the official train/val/test splits."""
 
     name: MedMNIST2D
     image_size: Literal[28, 64, 128, 224] = 28
+    max_train_samples: int | None = Field(
+        default=None, ge=100, description="Seeded random subset of the train split (quick runs)."
+    )
+    augment: bool = Field(default=True, description="Random flips on training batches only.")
+
+
+class ModelConfig(_StrictModel):
+    """Classifier architecture (see ``federase.ml.models.cnn``)."""
+
+    name: Literal["small_cnn"] = "small_cnn"
+    width: int = Field(default=16, ge=4, le=256)
+    dropout: float = Field(default=0.2, ge=0, lt=1)
 
 
 class FederationConfig(_StrictModel):
     """How data is split across simulated hospitals and how long FedAvg runs."""
 
-    num_clients: int = Field(ge=2, le=100)
+    num_clients: int = Field(ge=2, le=26)
     rounds: int = Field(ge=1, le=1000)
-    partition: Literal["iid", "dirichlet"] = "iid"
-    dirichlet_alpha: float | None = Field(default=None, gt=0)
-
-    @model_validator(mode="after")
-    def _alpha_matches_partition(self) -> Self:
-        if self.partition == "dirichlet" and self.dirichlet_alpha is None:
-            raise ValueError("partition 'dirichlet' requires dirichlet_alpha")
-        if self.partition == "iid" and self.dirichlet_alpha is not None:
-            raise ValueError("dirichlet_alpha is only valid with partition 'dirichlet'")
-        return self
+    partition: Literal["iid"] = "iid"
 
 
 class TrainingConfig(_StrictModel):
-    """Local optimisation hyper-parameters used by every client."""
+    """Optimisation hyper-parameters.
 
+    ``epochs`` is the number of passes over the training data per training call:
+    the total for a centralized run, and the local epochs per round for FedAvg.
+    """
+
+    epochs: int = Field(ge=1, le=500)
     batch_size: int = Field(ge=1, le=4096)
     learning_rate: float = Field(gt=0, le=10)
-    local_epochs: int = Field(ge=1, le=100)
+    optimizer: Literal["adam", "sgd"] = "adam"
+    momentum: float = Field(default=0.9, ge=0, lt=1, description="SGD only.")
+    weight_decay: float = Field(default=0.0, ge=0, le=1)
+
+
+class RuntimeConfig(_StrictModel):
+    """Where and how computation runs; does not change the experiment's meaning."""
+
+    device: Literal["auto", "cpu", "cuda"] = "auto"
+    eval_batch_size: int = Field(default=1024, ge=1, le=65536)
 
 
 class ExperimentConfig(_StrictModel):
-    """One reproducible experiment. Sections are extended as later phases need them."""
+    """One reproducible experiment: a centralized baseline or a FedAvg simulation."""
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
+    kind: Literal["centralized", "fedavg"]
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
     description: str = Field(default="", max_length=2000)
     seed: int = Field(ge=0, le=2**32 - 1)
     dataset: DatasetConfig
-    federation: FederationConfig
+    model: ModelConfig = Field(default_factory=ModelConfig)
     training: TrainingConfig
+    federation: FederationConfig | None = None
+    runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
+
+    @model_validator(mode="after")
+    def _federation_matches_kind(self) -> Self:
+        if self.kind == "fedavg" and self.federation is None:
+            raise ValueError("kind 'fedavg' requires a federation section")
+        if self.kind == "centralized" and self.federation is not None:
+            raise ValueError("kind 'centralized' must not have a federation section")
+        return self
 
     def config_hash(self) -> str:
         """Return the SHA-256 hex digest of this config's canonical JSON."""

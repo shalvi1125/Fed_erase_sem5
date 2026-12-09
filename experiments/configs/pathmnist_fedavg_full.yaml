@@ -1,0 +1,22 @@
+# Simulated FedAvg, full: 3 hospitals = seeded IID partitions of all 89,996 official
+# training images; 10 rounds x 1 local epoch = the centralized baseline's 10 passes.
+schema_version: 2
+kind: fedavg
+name: pathmnist-fedavg-full
+description: PathMNIST FedAvg over 3 simulated hospitals (IID) on the full official train split.
+seed: 42
+dataset:
+  name: pathmnist
+  augment: true
+model:
+  width: 16
+  dropout: 0.2
+training:
+  epochs: 1                  # local epochs per round
+  batch_size: 128
+  learning_rate: 1.0e-3
+  optimizer: adam
+federation:
+  num_clients: 3
+  rounds: 10
+  partition: iid

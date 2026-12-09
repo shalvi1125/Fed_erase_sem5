@@ -12,6 +12,7 @@ import pytest
 from federase.core.config import canonical_json, config_hash, load_experiment_config
 
 BASE = """\
+kind: fedavg
 name: bloodmnist-fedavg-iid
 seed: 1234
 description: test fixture
@@ -21,32 +22,36 @@ federation:
   num_clients: 5
   rounds: 10
 training:
+  epochs: 1
   batch_size: 64
   learning_rate: 1e-3
-  local_epochs: 1
 """
 
 # Same meaning, different text: reordered keys, comments, flow style, explicit
 # defaults, a different float spelling and trailing whitespace.
 EQUIVALENT = """\
 # comments do not matter
-training: {local_epochs: 1, learning_rate: 0.001, batch_size: 64}
+training: {epochs: 1, learning_rate: 0.001, batch_size: 64, optimizer: adam}
 federation:
   partition: iid      # explicit default
   rounds: 10
   num_clients: 5
 dataset: {name: bloodmnist, image_size: 28}
-schema_version: 1
+schema_version: 2
+kind: fedavg
 description: "test fixture"
 seed: 1234
 name: bloodmnist-fedavg-iid
 """
 
 GOLDEN_CANONICAL_JSON = (
-    '{"dataset":{"image_size":28,"name":"bloodmnist"},"description":"test fixture",'
-    '"federation":{"dirichlet_alpha":null,"num_clients":5,"partition":"iid","rounds":10},'
-    '"name":"bloodmnist-fedavg-iid","schema_version":1,"seed":1234,'
-    '"training":{"batch_size":64,"learning_rate":0.001,"local_epochs":1}}'
+    '{"dataset":{"augment":true,"image_size":28,"max_train_samples":null,"name":"bloodmnist"},'
+    '"description":"test fixture",'
+    '"federation":{"num_clients":5,"partition":"iid","rounds":10},"kind":"fedavg",'
+    '"model":{"dropout":0.2,"name":"small_cnn","width":16},"name":"bloodmnist-fedavg-iid",'
+    '"runtime":{"device":"auto","eval_batch_size":1024},"schema_version":2,"seed":1234,'
+    '"training":{"batch_size":64,"epochs":1,"learning_rate":0.001,"momentum":0.9,'
+    '"optimizer":"adam","weight_decay":0.0}}'
 )
 # If this changes, every recorded experiment's config hash changes with it:
 # bump ExperimentConfig.schema_version and update the value deliberately.
@@ -94,7 +99,7 @@ def test_hash_is_repeatable_in_process(tmp_path: Path) -> None:
         ("  rounds: 10", "  rounds: 11"),
         ("  batch_size: 64", "  batch_size: 32"),
         ("  learning_rate: 1e-3", "  learning_rate: 1.1e-3"),
-        ("  local_epochs: 1", "  local_epochs: 2"),
+        ("  epochs: 1", "  epochs: 2"),
     ],
 )
 def test_any_semantic_change_changes_the_hash(tmp_path: Path, old: str, new: str) -> None:

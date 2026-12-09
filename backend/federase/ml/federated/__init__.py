@@ -1,1 +1,1 @@
-"""Flower / FedAvg orchestration."""
+"""Federated learning simulation (plain-PyTorch FedAvg now; Flower orchestration later)."""
