@@ -65,7 +65,10 @@ Invoke-RestMethod http://127.0.0.1:8000/health | ConvertTo-Json -Depth 4
 > **Long paths:** if `pip install` fails with `WinError 206` / "filename too long",
 > the repository is too deep for Windows' 260-character limit (PyTorch has deep
 > paths). Clone to a short path such as `C:\src\fed-erase`, or enable long-path
-> support (`LongPathsEnabled` in the registry, needs admin).
+> support (`LongPathsEnabled` in the registry, needs admin). `run_baselines` writes
+> files about 105 characters below the repository root, so keep the repository
+> path under about 150 characters there, or set `FEDERASE_CHECKPOINTS_DIR` to a
+> short directory.
 
 ## Setup: Linux / macOS
 

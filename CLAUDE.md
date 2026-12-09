@@ -76,7 +76,10 @@ Experiments (from `backend/`): `python -m federase.ml.scripts.run_baseline --con
 `kind: fedavg` config; `run_baselines` with `pathmnist_unlearning_demo.yaml`). First run downloads PathMNIST (196 MB) to `data/medmnist/`.
 Integration tests skip when services are down; `FEDERASE_REQUIRE_SERVICES=1` makes
 them fail instead (CI sets it). Windows: if pip hits WinError 206 (MAX_PATH), the
-repo path is too deep for PyTorch; use a short path or enable long paths.
+repo path is too deep for PyTorch; use a short path or enable long paths. The same
+limit hits `run_baselines`: its deepest file is ~105 chars below the repo root
+(`checkpoints/<run_id>/contributions/round_NNN/<client>.pt` + temp suffix), so keep
+the repo path under ~150 chars or point `FEDERASE_CHECKPOINTS_DIR` at a short path.
 
 ## Where things live
 - Settings + experiment YAML schema + config hash + paths: `federase/core/config.py`
