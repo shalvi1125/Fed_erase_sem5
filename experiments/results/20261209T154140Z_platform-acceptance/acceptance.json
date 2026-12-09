@@ -1,0 +1,342 @@
+{
+  "what": "Prompt 4 acceptance: real HTTP requests against uvicorn with the job runner, dev PostgreSQL + Redis, then audit tampering in a scratch copy of the database.",
+  "commit": "0d8d85d",
+  "runs": {
+    "training": "20261209T153913Z_pathmnist-unlearning-demo",
+    "unlearning": "20261209T154140Z_pathmnist-unlearning-demo"
+  },
+  "note": "Approximate unlearning: measured, not proven. Test accounts used @example.org addresses; credentials and invite links were kept outside the repository.",
+  "summary": {
+    "training": {
+      "job_id": "6a52e859-f0c2-4377-b77d-b37a731e3f90",
+      "event_types": {
+        "job.queued": 1,
+        "job.started": 1,
+        "fl.round_started": 8,
+        "fl.client_update": 22,
+        "fl.round_aggregated": 8,
+        "model.version_created": 1,
+        "job.succeeded": 1
+      },
+      "result": {
+        "run_id": "20261209T153913Z_pathmnist-unlearning-demo",
+        "participants": [
+          "hospital_a",
+          "hospital_b",
+          "hospital_c"
+        ],
+        "excluded": [],
+        "rounds": 8,
+        "test_accuracy": 0.7682451253481895,
+        "reconstruction_max_abs_error": 2.384185791015625e-07,
+        "model_version": 0
+      }
+    },
+    "unlearn": {
+      "job_id": "89b299c4-10d7-47cb-a07b-bd445f18dc4a",
+      "status": "succeeded",
+      "error": null,
+      "event_types": {
+        "job.queued": 1,
+        "job.started": 1,
+        "policy.decided": 2,
+        "unlearn.influence_loaded": 1,
+        "unlearn.step": 11,
+        "repair.round": 1,
+        "model.version_created": 2,
+        "verify.metrics": 2,
+        "escalation.triggered": 1,
+        "job.succeeded": 1
+      }
+    },
+    "deletion_request": {
+      "status": "completed",
+      "created_at": "2026-12-09T15:41:38.649946Z",
+      "submitted_at": "2026-12-09T15:41:38.825032Z",
+      "decided_at": "2026-12-09T15:41:38.968343Z",
+      "completed_at": "2026-12-09T15:44:34.720396Z"
+    },
+    "deletion_result": {
+      "run_id": "20261209T154140Z_pathmnist-unlearning-demo",
+      "outcome": "promoted",
+      "results": "experiments/results/20261209T154140Z_pathmnist-unlearning-demo/results.json",
+      "attempts": [
+        {
+          "cost": {
+            "rounds": 1,
+            "wall_seconds": 42.142400399781764,
+            "storage_bytes": 1059838,
+            "bytes_communicated": 430764
+          },
+          "passed": false,
+          "attempt": 1,
+          "metrics": {
+            "test_loss": 0.7864324662014635,
+            "canary_gap": 0.0008558712769599452,
+            "utility_drop": 0.031615598885793905,
+            "test_accuracy": 0.7125348189415042,
+            "canary_success": 0.0010270455323519343,
+            "forgetting_gap": -0.11513043478260876,
+            "target_accuracy": 0.5123478260869565,
+            "distance_to_reference": 1.168179988263973
+          },
+          "version": 1,
+          "strategy": "fed_erase",
+          "failed_checks": [
+            "utility",
+            "forgetting",
+            "distance"
+          ],
+          "distance_ratio": 0.7521510515190213
+        },
+        {
+          "cost": {
+            "rounds": 6,
+            "wall_seconds": 49.12480229977518,
+            "storage_bytes": 150169,
+            "bytes_communicated": 3446112
+          },
+          "passed": true,
+          "attempt": 2,
+          "metrics": {
+            "test_loss": 0.7228505546336055,
+            "canary_gap": 0.0,
+            "utility_drop": 0.0,
+            "test_accuracy": 0.7441504178272981,
+            "canary_success": 0.00017117425539198904,
+            "forgetting_gap": 0.0,
+            "target_accuracy": 0.6274782608695653,
+            "distance_to_reference": 0.0
+          },
+          "version": 2,
+          "strategy": "rollback",
+          "failed_checks": [],
+          "distance_ratio": 0.0
+        }
+      ],
+      "original": {
+        "test_loss": 0.6658685012780192,
+        "test_accuracy": 0.7682451253481895,
+        "canary_success": 0.07908250599109894,
+        "target_accuracy": 0.8097391304347826
+      },
+      "reference": {
+        "test_loss": 0.7228505546336055,
+        "test_accuracy": 0.7441504178272981,
+        "canary_success": 0.00017117425539198904,
+        "target_accuracy": 0.6274782608695653
+      },
+      "not_proven": "Approximate unlearning: measured, not proven.",
+      "total_cost": {
+        "rounds": 7,
+        "wall_seconds": 91.26720269955695,
+        "storage_bytes": 1210007,
+        "bytes_communicated": 3876876
+      },
+      "delta_erasure": {
+        "method": "overwritten once with random bytes, fsynced and unlinked; physical erasure is not guaranteed on SSDs or copy-on-write/journaling file systems",
+        "records": 6,
+        "files_erased": 12,
+        "training_runs": [
+          "20261209T153913Z_pathmnist-unlearning-demo"
+        ],
+        "bytes_overwritten": 909647,
+        "files_already_missing": 0
+      },
+      "canary_metrics": "measured (target carries the canaries)",
+      "promoted_version": 2
+    },
+    "model_versions": [
+      {
+        "version": 2,
+        "strategy": "rollback",
+        "parent_version": 0,
+        "status": "active",
+        "test_accuracy": 0.7441504178272981
+      },
+      {
+        "version": 1,
+        "strategy": "fed_erase",
+        "parent_version": 0,
+        "status": "rejected",
+        "test_accuracy": 0.7125348189415042
+      },
+      {
+        "version": 0,
+        "strategy": "fedavg",
+        "parent_version": null,
+        "status": "superseded",
+        "test_accuracy": 0.7682451253481895
+      }
+    ],
+    "contributions_after": {
+      "listed": 6,
+      "with_deleted_at": 6
+    },
+    "audit": {
+      "verify": {
+        "ok": true,
+        "checked": 59,
+        "head_hash": "742918cd7726f36d944d785f6e4f6762d6378a3124fa030bed8309a1be897fe7",
+        "first_broken": null
+      },
+      "actions": {
+        "auth.login_succeeded": 4,
+        "auth.logout": 1,
+        "auth.mfa_enrolled": 3,
+        "auth.mfa_enrollment_started": 3,
+        "auth.refresh_reuse_detected": 2,
+        "auth.refresh_rotated": 1,
+        "auth.step_up_granted": 2,
+        "contributions.deleted": 1,
+        "deletion.approved": 1,
+        "deletion.completed": 1,
+        "deletion.created": 1,
+        "deletion.running": 1,
+        "deletion.submitted": 1,
+        "hospital.created": 3,
+        "invitation.accepted": 2,
+        "invitation.created": 2,
+        "job.created": 2,
+        "job.event.escalation.triggered": 1,
+        "job.event.fl.round_aggregated": 8,
+        "job.event.job.started": 2,
+        "job.event.job.succeeded": 2,
+        "job.event.model.version_created": 3,
+        "job.event.policy.decided": 2,
+        "job.event.verify.metrics": 2,
+        "model.promoted": 2,
+        "model.version_created": 3,
+        "user.created": 3
+      }
+    }
+  },
+  "acceptance_log": [
+    "[21:09:20] == 1. invite -> password -> MFA -> login (hospital_c admin)",
+    "[21:09:20] ok: bootstrap printed one invite link per hospital",
+    "[21:09:20] ok: hospital_c: weak password rejected (400)",
+    "[21:09:21] ok: hospital_c: invitation accepted, account created",
+    "[21:09:21] ok: hospital_c: invite link is one-time (reuse -> 400)",
+    "[21:09:21] ok: admin-c: password accepted, MFA enrolment required",
+    "[21:09:21] ok: MFA setup returned a TOTP secret",
+    "[21:09:21] ok: MFA confirmed, session issued",
+    "[21:09:21] ok: hospital_a: weak password rejected (400)",
+    "[21:09:21] ok: hospital_a: invitation accepted, account created",
+    "[21:09:22] ok: hospital_a: invite link is one-time (reuse -> 400)",
+    "[21:09:22] ok: admin-a: password accepted, MFA enrolment required",
+    "[21:09:22] ok: MFA setup returned a TOTP secret",
+    "[21:09:22] ok: MFA confirmed, session issued",
+    "[21:09:22] ok: hospital_c logout",
+    "[21:09:22] ok: access token dead after logout",
+    "[21:09:22] ok: login: password ok, MFA required",
+    "[21:09:23] ok: login: TOTP verified, session issued",
+    "[21:09:23] ok: hospital_c: /auth/me shows hospital_admin with MFA",
+    "[21:09:23] == 2. refresh rotation and reuse detection over real HTTP (hospital_a)",
+    "[21:09:23] ok: refresh rotated to a new token",
+    "[21:09:23] ok: reusing the rotated-out refresh token -> 401",
+    "[21:09:23] ok: reuse revoked the whole session family (new access token dead)",
+    "[21:09:23] ok: reuse revoked the successor refresh token too",
+    "[21:09:23] == 3. platform admin enrols MFA and watches the bootstrap training job",
+    "[21:09:23] ok: platform-admin: password accepted, MFA enrolment required",
+    "[21:09:23] ok: MFA setup returned a TOTP secret",
+    "[21:09:23] ok: MFA confirmed, session issued",
+    "[21:09:23] ok: one fl_training job (queued by bootstrap_demo)",
+    "[21:09:23] ok: SSE stream opened (Last-Event-ID=None)",
+    "[21:09:44]   event    6 fl.round_aggregated round=1",
+    "[21:09:56]   event   10 fl.round_aggregated round=2",
+    "[21:10:10]   event   15 fl.round_aggregated round=3",
+    "[21:10:33]   event   20 fl.round_aggregated round=4",
+    "[21:10:55]   event   25 fl.round_aggregated round=5",
+    "[21:11:09]   event   30 fl.round_aggregated round=6",
+    "[21:11:23]   event   35 fl.round_aggregated round=7",
+    "[21:11:36]   event   40 fl.round_aggregated round=8",
+    "[21:11:37]   event   41 model.version_created: {\"parent\": null, \"status\": \"active\", \"version\": 0, \"strategy\": \"fedavg\", \"state_sha256\": \"97c4dbb23184b3fc026f3e3b55082a19bf429ea07d4510343ddf2bada08e2e4f\", \"test_accuracy\": 0.7682451253481895}",
+    "[21:11:38]   event   42 job.succeeded: {\"result\": {\"run_id\": \"20261209T153913Z_pathmnist-unlearning-demo\", \"model_version\": 0, \"test_accuracy\": 0.7682451253481895}}",
+    "[21:11:38] ok: training stream: 42 events, ids 1..42 contiguous",
+    "[21:11:38] ok: training job succeeded in 135s of streaming",
+    "[21:11:38] ok: model v0 (fedavg) active, test acc 0.7682",
+    "[21:11:38] == 4. tenant isolation spot checks with real requests",
+    "[21:11:38] ok: hospital_c admin lists only its own hospital",
+    "[21:11:38] ok: hospital_c cannot read hospital_a's contributions (404)",
+    "[21:11:38] ok: hospital_c sees its own 6 contribution records",
+    "[21:11:38] ok: hospital_c sees only its own fl.client_update events ({'hospital_c': 6})",
+    "[21:11:38] == 5. hospital_c requests deletion (step-up to submit)",
+    "[21:11:38] ok: deletion request created (draft)",
+    "[21:11:38] ok: submit without step-up -> 403 X-Step-Up-Required",
+    "[21:11:38] ok: hospital_admin step-up (password + fresh TOTP) -> 200",
+    "[21:11:38] ok: submitted with step-up",
+    "[21:11:38] ok: hospital admin cannot approve (403)",
+    "[21:11:38] == 6. platform admin approves (different person, step-up)",
+    "[21:11:38] ok: approve without step-up -> 403",
+    "[21:11:38] ok: platform_admin step-up (password + fresh TOTP) -> 200",
+    "[21:11:39] ok: approved; unlearn job queued",
+    "[21:11:39] == 7. unlearn job streams events (drop + resume with Last-Event-ID)",
+    "[21:11:39] ok: SSE stream opened (Last-Event-ID=None)",
+    "[21:12:54]   event    3 policy.decided: {\"attempt\": 1, \"compress\": true, \"strategy\": \"fed_erase\", \"conditions\": {\"battery\": null, \"clients\": [\"hospital_a\", \"hospital_b\"], \"compute\": 0.6, \"memory_gb\": 8.0, \"latency_ms\": 60.0, \"reliability\": 0.98, \"bandwidth_mbps\": 15.0}, \"reason_codes\": [\"FIRST_RUNG_FED_ERASE\", \"URGENCY_NORMAL\", \"LOW_BANDWIDTH_COMPRESS\"], \"repair_rounds\": 3}",
+    "[21:12:54]   event    4 unlearn.influence_loaded: {\"rounds\": [3, 4, 5, 6, 7, 8], \"target\": \"hospital_c\", \"records\": 6, \"storage_bytes\": 909647, \"accumulated_delta_l2_norm\": 1.6547294242654633}",
+    "[21:13:02]   (disconnected after event 6; reconnecting in 5 s)",
+    "[21:13:07] ok: SSE stream opened (Last-Event-ID=6)",
+    "[21:13:37]   event   17 model.version_created: {\"parent\": 0, \"status\": \"candidate\", \"version\": 1, \"strategy\": \"fed_erase\", \"state_sha256\": \"48d86c78de38902ae468f5187d944694edcad1b9a59b4f1a8157ff68b5edff61\"}",
+    "[21:13:41]   event   18 verify.metrics: {\"checks\": [{\"name\": \"utility\", \"rule\": \"acc(reference) - acc(candidate) <= threshold\", \"value\": 0.031615598885793905, \"passed\": false, \"threshold\": 0.02}, {\"name\": \"forgetting\", \"rule\": \"|target_acc(candidate) - target_acc(reference)| <= threshold\", \"value\": -0.11513043478260876, \"passed\": false, \"threshold\": 0.05}, {\"name\": \"canary\", \"rule\": \"canary(candidate) - canary(reference) <= threshold\", ",
+    "[21:13:41]   event   19 escalation.triggered: {\"to\": \"rollback\", \"from\": \"fed_erase\", \"reason_codes\": [\"FAILED_DISTANCE\", \"FAILED_FORGETTING\", \"FAILED_UTILITY\", \"DISTANCE_FAILURE_SKIPS_REPAIR\", \"ESCALATE_ROLLBACK\", \"EXACT_REPLAY_UNCOMPRESSED\"], \"failed_checks\": [\"utility\", \"forgetting\", \"distance\"]}",
+    "[21:13:41]   event   20 policy.decided: {\"attempt\": 2, \"compress\": false, \"strategy\": \"rollback\", \"conditions\": {\"battery\": null, \"clients\": [\"hospital_a\", \"hospital_b\"], \"compute\": 0.6, \"memory_gb\": 8.0, \"latency_ms\": 60.0, \"reliability\": 0.98, \"bandwidth_mbps\": 15.0}, \"reason_codes\": [\"FAILED_DISTANCE\", \"FAILED_FORGETTING\", \"FAILED_UTILITY\", \"DISTANCE_FAILURE_SKIPS_REPAIR\", \"ESCALATE_ROLLBACK\", \"EXACT_REPLAY_UNCOMPRESSED\"], \"repair_ro",
+    "[21:14:30]   event   21 model.version_created: {\"parent\": 0, \"status\": \"candidate\", \"version\": 2, \"strategy\": \"rollback\", \"state_sha256\": \"89b6106fbe8b4ee3a601a1538d70b07d74b495a0f0e68434f5530146e87074f3\"}",
+    "[21:14:35]   event   22 verify.metrics: {\"checks\": [{\"name\": \"utility\", \"rule\": \"acc(reference) - acc(candidate) <= threshold\", \"value\": 0.0, \"passed\": true, \"threshold\": 0.02}, {\"name\": \"forgetting\", \"rule\": \"|target_acc(candidate) - target_acc(reference)| <= threshold\", \"value\": 0.0, \"passed\": true, \"threshold\": 0.05}, {\"name\": \"canary\", \"rule\": \"canary(candidate) - canary(reference) <= threshold\", \"value\": 0.0, \"passed\": true, \"thres",
+    "[21:14:35]   event   23 job.succeeded: {\"result\": {\"run_id\": \"20261209T154140Z_pathmnist-unlearning-demo\", \"outcome\": \"promoted\", \"promoted_version\": 2}}",
+    "[21:14:35] ok: unlearn stream: 23 events across a reconnect, contiguous, no duplicates",
+    "[21:14:35] ok: history endpoint matches the streamed ids",
+    "[21:14:35]   unlearn job succeeded after 176s",
+    "[21:14:35] == 8. outcome: request, model versions, contributions",
+    "[21:14:35]   deletion request status: completed",
+    "[21:14:35]   version 2: rollback               active     test_acc=0.7441504178272981",
+    "[21:14:35]   version 1: fed_erase              rejected   test_acc=0.7125348189415042",
+    "[21:14:35]   version 0: fedavg                 superseded test_acc=0.7682451253481895",
+    "[21:14:35] ok: deletion request completed",
+    "[21:14:35] ok: new model version 2 (rollback) is active",
+    "[21:14:35] ok: v0 kept, marked superseded",
+    "[21:14:35]   hospital_c contribution records listed after erasure: 6 (deleted_at set on 6)",
+    "[21:14:35] == 9. audit chain",
+    "[21:14:35] ok: GET /audit/verify ok over 59 entries",
+    "[21:14:35] ok: hospital admin cannot verify the platform-wide chain (403)",
+    "[21:14:35] ok: hospital_c's audit view holds only its own or platform entries (28)",
+    "[21:14:35] ALL ACCEPTANCE CHECKS PASSED",
+    "exit 0"
+  ],
+  "tamper_log": [
+    "created scratch database federase_tamper_demo as a copy of federase",
+    "",
+    "$ POSTGRES_DB=federase_tamper_demo python -m federase.cli verify-audit   -> exit 0",
+    "{",
+    "  \"ok\": true,",
+    "  \"checked\": 59,",
+    "  \"head_hash\": \"742918cd7726f36d944d785f6e4f6762d6378a3124fa030bed8309a1be897fe7\",",
+    "  \"first_broken\": null",
+    "}",
+    "",
+    "target: audit entry 44 'deletion.approved' (actor = the approving platform admin)",
+    "plain UPDATE refused by trigger: audit_log is append-only: UPDATE is not allowed",
+    "tampered (trigger disabled by owner): entry 44 now claims the REQUESTER approved",
+    "",
+    "$ POSTGRES_DB=federase_tamper_demo python -m federase.cli verify-audit   -> exit 1",
+    "{",
+    "  \"ok\": false,",
+    "  \"checked\": 44,",
+    "  \"head_hash\": \"bad12b9712aa4de88da86c008f8b125c82041a94711921ce384c6a4cfbb73fd4\",",
+    "  \"first_broken\": {",
+    "    \"id\": 44,",
+    "    \"action\": \"deletion.approved\",",
+    "    \"reason\": \"stored fields do not match hash\"",
+    "  }",
+    "}",
+    "",
+    "dropped scratch database federase_tamper_demo",
+    "",
+    "$ POSTGRES_DB=federase python -m federase.cli verify-audit   -> exit 0",
+    "{",
+    "  \"ok\": true,",
+    "  \"checked\": 59,",
+    "  \"head_hash\": \"742918cd7726f36d944d785f6e4f6762d6378a3124fa030bed8309a1be897fe7\",",
+    "  \"first_broken\": null",
+    "}"
+  ]
+}

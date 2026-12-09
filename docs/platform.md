@@ -185,3 +185,20 @@ Other defaults:
   one window (the usual trade-off against password guessing).
 - **Runner:** single process. A job interrupted by a restart is marked failed, not
   resumed.
+
+## Acceptance run (2026-12-09)
+
+[`acceptance.json`](../experiments/results/20261209T154140Z_platform-acceptance/acceptance.json)
+records it. The run used real HTTP against uvicorn with the job runner, plus the dev
+PostgreSQL and Redis:
+- invite, password, MFA, login, logout, and refresh rotation with reuse detection;
+- an 8-round FedAvg training job (test accuracy 0.768), streamed over SSE;
+- hospital_c's deletion request, submitted with step-up and approved by the platform
+  admin with step-up.
+
+The unlearn job streamed 23 events across a forced reconnect. FedErase (v1) failed
+the utility, forgetting and distance checks. The ladder escalated to rollback (v2,
+test accuracy 0.744), which passed and was promoted, and v0 was superseded. Then
+hospital_c's 6 stored deltas (12 files) were overwritten and unlinked. The audit chain
+verified over 59 entries. In a scratch copy, a forged `deletion.approved` actor was
+reported as the first broken link.

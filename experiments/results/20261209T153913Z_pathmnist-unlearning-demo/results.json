@@ -1,0 +1,96 @@
+{
+  "results_schema_version": 2,
+  "run_id": "20261209T153913Z_pathmnist-unlearning-demo",
+  "kind": "fedavg",
+  "procedure": "platform_training",
+  "status": "completed",
+  "started_at": "2026-12-09T15:39:13.899237+00:00",
+  "seed": 42,
+  "config_hash": "52c1c0df04cb18d43905b1cc18eb0969f349e362caa37cdf4adb063e9667dad6",
+  "config_file": "experiments/configs/pathmnist_unlearning_demo.yaml",
+  "config": {
+    "schema_version": 4,
+    "kind": "fedavg",
+    "name": "pathmnist-unlearning-demo",
+    "description": "PathMNIST FedAvg over 3 simulated hospitals (distinct_c preset, hospital_c joins at round 3, canaries on hospital_c) with FedErase, retrain, subtraction and rollback.",
+    "seed": 42,
+    "dataset": {
+      "name": "pathmnist",
+      "image_size": 28,
+      "max_train_samples": 20000,
+      "augment": true
+    },
+    "model": {
+      "name": "small_cnn",
+      "width": 16,
+      "dropout": 0.2
+    },
+    "training": {
+      "epochs": 1,
+      "batch_size": 128,
+      "learning_rate": 0.001,
+      "optimizer": "adam",
+      "momentum": 0.9,
+      "weight_decay": 0.0
+    },
+    "federation": {
+      "num_clients": 3,
+      "rounds": 8,
+      "partition": "preset",
+      "dirichlet_alpha": null,
+      "preset": "distinct_c",
+      "join_rounds": {
+        "hospital_c": 3
+      }
+    },
+    "unlearning": {
+      "target_client": "hospital_c",
+      "canary_fraction": 0.05,
+      "canary_label": 0,
+      "urgency": "normal",
+      "policy_file": "experiments/configs/policy/fed_erase_default.yaml",
+      "resources_file": "experiments/configs/resources/demo_hospitals.yaml"
+    },
+    "runtime": {
+      "device": "auto",
+      "eval_batch_size": 1024
+    }
+  },
+  "git": {
+    "commit": "0d8d85dbf0c0312a3cd584abc14ed4077a0c60a3",
+    "dirty": false
+  },
+  "labeling_note": "Hospitals are seeded partitions of a public, de-identified MedMNIST dataset; they are simulated clients, not real institutions.",
+  "platform": {
+    "job_id": "6a52e859-f0c2-4377-b77d-b37a731e3f90",
+    "excluded_hospitals": [],
+    "test_accuracy": 0.7682451253481895,
+    "reconstruction_max_abs_error": 2.384185791015625e-07
+  },
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.4.6",
+    "device": "cpu",
+    "device_name": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cuda_available": false,
+    "torch_threads": 12,
+    "deterministic_algorithms": true
+  },
+  "canary": {
+    "enabled": true,
+    "evaluation_technique": true,
+    "note": "Evaluation technique: synthetic canaries were planted in the target hospital's training samples so that forgetting can be measured. They are not part of MedMNIST or of any real hospital's data.",
+    "rule": "A seeded random fraction of the target hospital's TRAIN samples whose label is not the canary label is stamped with a 4x4 black/white checkerboard in the bottom-right corner (all channels, top-left patch pixel white) and relabelled to the canary label.",
+    "target_client": "hospital_c",
+    "fraction": 0.05,
+    "label": 0,
+    "label_name": "adipose",
+    "count": 288,
+    "seed": 300902987,
+    "train_indices_sha256": "5563c6e71096ef32a64985c1ccd2c19be689fcf01099c17fd81ded1f81967332"
+  },
+  "finished_at": "2026-12-09T15:41:37.794534+00:00",
+  "duration_seconds": 143.895170500502
+}

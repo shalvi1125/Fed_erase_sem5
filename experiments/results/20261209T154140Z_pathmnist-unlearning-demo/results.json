@@ -1,0 +1,497 @@
+{
+  "results_schema_version": 2,
+  "run_id": "20261209T154140Z_pathmnist-unlearning-demo",
+  "kind": "fedavg",
+  "procedure": "platform_unlearning",
+  "status": "completed",
+  "started_at": "2026-12-09T15:41:40.076383+00:00",
+  "seed": 42,
+  "config_hash": "52c1c0df04cb18d43905b1cc18eb0969f349e362caa37cdf4adb063e9667dad6",
+  "config_file": "experiments/configs/pathmnist_unlearning_demo.yaml",
+  "config": {
+    "schema_version": 4,
+    "kind": "fedavg",
+    "name": "pathmnist-unlearning-demo",
+    "description": "PathMNIST FedAvg over 3 simulated hospitals (distinct_c preset, hospital_c joins at round 3, canaries on hospital_c) with FedErase, retrain, subtraction and rollback.",
+    "seed": 42,
+    "dataset": {
+      "name": "pathmnist",
+      "image_size": 28,
+      "max_train_samples": 20000,
+      "augment": true
+    },
+    "model": {
+      "name": "small_cnn",
+      "width": 16,
+      "dropout": 0.2
+    },
+    "training": {
+      "epochs": 1,
+      "batch_size": 128,
+      "learning_rate": 0.001,
+      "optimizer": "adam",
+      "momentum": 0.9,
+      "weight_decay": 0.0
+    },
+    "federation": {
+      "num_clients": 3,
+      "rounds": 8,
+      "partition": "preset",
+      "dirichlet_alpha": null,
+      "preset": "distinct_c",
+      "join_rounds": {
+        "hospital_c": 3
+      }
+    },
+    "unlearning": {
+      "target_client": "hospital_c",
+      "canary_fraction": 0.05,
+      "canary_label": 0,
+      "urgency": "normal",
+      "policy_file": "experiments/configs/policy/fed_erase_default.yaml",
+      "resources_file": "experiments/configs/resources/demo_hospitals.yaml"
+    },
+    "runtime": {
+      "device": "auto",
+      "eval_batch_size": 1024
+    }
+  },
+  "git": {
+    "commit": "0d8d85dbf0c0312a3cd584abc14ed4077a0c60a3",
+    "dirty": false
+  },
+  "labeling_note": "Hospitals are seeded partitions of a public, de-identified MedMNIST dataset; they are simulated clients, not real institutions.",
+  "platform": {
+    "job_id": "89b299c4-10d7-47cb-a07b-bd445f18dc4a",
+    "deletion_request_id": "c5b80ca9-5d65-4379-9b55-0abad38a8900",
+    "training_job_id": "6a52e859-f0c2-4377-b77d-b37a731e3f90",
+    "target": "hospital_c"
+  },
+  "unlearning_inputs": {
+    "urgency": "normal",
+    "policy_file": {
+      "path": "experiments/configs/policy/fed_erase_default.yaml",
+      "sha256": "088c94bc8eaca9e107d4a382e2654277496789ade59ebc21b42374e044e88947",
+      "content": {
+        "schema_version": 1,
+        "policy": {
+          "repair_rounds": {
+            "low": 5,
+            "normal": 3,
+            "high": 2
+          },
+          "extra_repair_rounds": 3,
+          "constrained_max_repair_rounds": 2,
+          "min_compute": 0.5,
+          "min_memory_gb": 4.0,
+          "min_battery": 0.3,
+          "max_latency_ms": 150.0,
+          "min_reliability": 0.95,
+          "min_bandwidth_mbps": 20.0
+        },
+        "fed_erase": {
+          "scale_grid": [
+            1.0,
+            0.75,
+            0.5,
+            0.25,
+            0.0
+          ],
+          "max_val_accuracy_drop": 0.1
+        },
+        "repair": {
+          "recovery_fraction": 0.98
+        },
+        "verification": {
+          "max_utility_drop": 0.02,
+          "max_forgetting_gap": 0.05,
+          "max_canary_gap": 0.02,
+          "max_distance_ratio": 0.5
+        }
+      }
+    },
+    "resources_file": {
+      "path": "experiments/configs/resources/demo_hospitals.yaml",
+      "sha256": "b3651b9cbe9fc17fafad6537f0eee221f17bb7b9f89a2f2f28266c4792e1fda8",
+      "content": {
+        "schema_version": 1,
+        "hospitals": {
+          "hospital_a": {
+            "compute": 1.0,
+            "memory_gb": 32.0,
+            "bandwidth_mbps": 200.0,
+            "latency_ms": 15.0,
+            "reliability": 0.995,
+            "battery": null
+          },
+          "hospital_b": {
+            "compute": 0.6,
+            "memory_gb": 8.0,
+            "bandwidth_mbps": 15.0,
+            "latency_ms": 60.0,
+            "reliability": 0.98,
+            "battery": null
+          },
+          "hospital_c": {
+            "compute": 0.4,
+            "memory_gb": 4.0,
+            "bandwidth_mbps": 10.0,
+            "latency_ms": 120.0,
+            "reliability": 0.9,
+            "battery": 0.7
+          }
+        }
+      }
+    },
+    "note": "Policy thresholds are configurable heuristics, not proven optimal. Resource profiles are simulated."
+  },
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.4.6",
+    "device": "cpu",
+    "device_name": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cuda_available": false,
+    "torch_threads": 12,
+    "deterministic_algorithms": true
+  },
+  "canary": {
+    "enabled": true,
+    "evaluation_technique": true,
+    "note": "Evaluation technique: synthetic canaries were planted in the target hospital's training samples so that forgetting can be measured. They are not part of MedMNIST or of any real hospital's data.",
+    "rule": "A seeded random fraction of the target hospital's TRAIN samples whose label is not the canary label is stamped with a 4x4 black/white checkerboard in the bottom-right corner (all channels, top-left patch pixel white) and relabelled to the canary label.",
+    "target_client": "hospital_c",
+    "fraction": 0.05,
+    "label": 0,
+    "label_name": "adipose",
+    "count": 288,
+    "seed": 300902987,
+    "train_indices_sha256": "5563c6e71096ef32a64985c1ccd2c19be689fcf01099c17fd81ded1f81967332"
+  },
+  "reference": {
+    "method": "retrain",
+    "cost": {
+      "wall_seconds": 62.311581700108945,
+      "rounds": 8,
+      "bytes_communicated": 4594816,
+      "storage_bytes": 150087
+    }
+  },
+  "ladder": {
+    "outcome": "promoted",
+    "promoted_version": 2,
+    "active_version": 2,
+    "attempts": [
+      {
+        "attempt": 1,
+        "strategy": "fed_erase",
+        "decision": {
+          "strategy": "fed_erase",
+          "repair_rounds": 3,
+          "compress": true,
+          "reason_codes": [
+            "FIRST_RUNG_FED_ERASE",
+            "URGENCY_NORMAL",
+            "LOW_BANDWIDTH_COMPRESS"
+          ]
+        },
+        "version": 1,
+        "cost": {
+          "wall_seconds": 42.142400399781764,
+          "rounds": 1,
+          "bytes_communicated": 430764,
+          "storage_bytes": 1059838
+        },
+        "simulated_network_seconds": 0.17487039999999998,
+        "verification": {
+          "passed": false,
+          "failed": [
+            "utility",
+            "forgetting",
+            "distance"
+          ],
+          "checks": [
+            {
+              "name": "utility",
+              "value": 0.031615598885793905,
+              "threshold": 0.02,
+              "passed": false,
+              "rule": "acc(reference) - acc(candidate) <= threshold"
+            },
+            {
+              "name": "forgetting",
+              "value": -0.11513043478260876,
+              "threshold": 0.05,
+              "passed": false,
+              "rule": "|target_acc(candidate) - target_acc(reference)| <= threshold"
+            },
+            {
+              "name": "canary",
+              "value": 0.0008558712769599452,
+              "threshold": 0.02,
+              "passed": true,
+              "rule": "canary(candidate) - canary(reference) <= threshold"
+            },
+            {
+              "name": "distance",
+              "value": 0.7521510515190213,
+              "threshold": 0.5,
+              "passed": false,
+              "rule": "||candidate - reference|| / ||original - reference|| <= threshold"
+            }
+          ],
+          "metrics": {
+            "test_accuracy": 0.7125348189415042,
+            "test_loss": 0.7864324662014635,
+            "utility_drop": 0.031615598885793905,
+            "target_accuracy": 0.5123478260869565,
+            "forgetting_gap": -0.11513043478260876,
+            "canary_success": 0.0010270455323519343,
+            "canary_gap": 0.0008558712769599452,
+            "distance_to_reference": 1.168179988263973
+          },
+          "distance_ratio": 0.7521510515190213
+        },
+        "details": {
+          "subtracted_rounds": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "scales": {
+            "head": 1.0,
+            "features.15": 1.0,
+            "features.14": 1.0,
+            "features.11": 1.0,
+            "features.10": 1.0,
+            "features.8": 1.0,
+            "features.7": 0.25,
+            "features.4": 0.5,
+            "features.3": 1.0,
+            "features.1": 1.0,
+            "features.0": 1.0
+          },
+          "line_search": [
+            {
+              "layer": "head",
+              "scale": 1.0,
+              "val_accuracy": 0.7530103612433492,
+              "evaluations": 1
+            },
+            {
+              "layer": "features.15",
+              "scale": 1.0,
+              "val_accuracy": 0.7525903108373004,
+              "evaluations": 1
+            },
+            {
+              "layer": "features.14",
+              "scale": 1.0,
+              "val_accuracy": 0.6985438252590311,
+              "evaluations": 1
+            },
+            {
+              "layer": "features.11",
+              "scale": 1.0,
+              "val_accuracy": 0.6949033884066088,
+              "evaluations": 1
+            },
+            {
+              "layer": "features.10",
+              "scale": 1.0,
+              "val_accuracy": 0.6460375245029404,
+              "evaluations": 1
+            },
+            {
+              "layer": "features.8",
+              "scale": 1.0,
+              "val_accuracy": 0.6414169700364044,
+              "evaluations": 1
+            },
+            {
+              "layer": "features.7",
+              "scale": 0.25,
+              "val_accuracy": 0.6328759451134136,
+              "evaluations": 4
+            },
+            {
+              "layer": "features.4",
+              "scale": 0.5,
+              "val_accuracy": 0.6324558947073649,
+              "evaluations": 3
+            },
+            {
+              "layer": "features.3",
+              "scale": 1.0,
+              "val_accuracy": 0.6751610193223186,
+              "evaluations": 1
+            },
+            {
+              "layer": "features.1",
+              "scale": 1.0,
+              "val_accuracy": 0.6737608513021562,
+              "evaluations": 1
+            },
+            {
+              "layer": "features.0",
+              "scale": 1.0,
+              "val_accuracy": 0.6558387006440773,
+              "evaluations": 1
+            }
+          ],
+          "val_accuracy_original": 0.7324278913469616,
+          "val_accuracy_floor": 0.6324278913469616,
+          "val_accuracy_naive_subtraction": 0.6757210865303837,
+          "val_accuracy_calibrated": 0.6558387006440773,
+          "repair": {
+            "max_rounds": 3,
+            "rounds_run": 1,
+            "compressed": true,
+            "recovery_target": 0.7177793335200224,
+            "recovered": true,
+            "val_accuracies": [
+              0.6558387006440773,
+              0.7836740408849062
+            ],
+            "bytes_communicated": 430764,
+            "seconds": 11.47222530003637
+          },
+          "normalization_includes_target": false
+        }
+      },
+      {
+        "attempt": 2,
+        "strategy": "rollback",
+        "decision": {
+          "strategy": "rollback",
+          "repair_rounds": 0,
+          "compress": false,
+          "reason_codes": [
+            "FAILED_DISTANCE",
+            "FAILED_FORGETTING",
+            "FAILED_UTILITY",
+            "DISTANCE_FAILURE_SKIPS_REPAIR",
+            "ESCALATE_ROLLBACK",
+            "EXACT_REPLAY_UNCOMPRESSED"
+          ]
+        },
+        "version": 2,
+        "cost": {
+          "wall_seconds": 49.12480229977518,
+          "rounds": 6,
+          "bytes_communicated": 3446112,
+          "storage_bytes": 150169
+        },
+        "simulated_network_seconds": 1.2789632,
+        "verification": {
+          "passed": true,
+          "failed": [],
+          "checks": [
+            {
+              "name": "utility",
+              "value": 0.0,
+              "threshold": 0.02,
+              "passed": true,
+              "rule": "acc(reference) - acc(candidate) <= threshold"
+            },
+            {
+              "name": "forgetting",
+              "value": 0.0,
+              "threshold": 0.05,
+              "passed": true,
+              "rule": "|target_acc(candidate) - target_acc(reference)| <= threshold"
+            },
+            {
+              "name": "canary",
+              "value": 0.0,
+              "threshold": 0.02,
+              "passed": true,
+              "rule": "canary(candidate) - canary(reference) <= threshold"
+            },
+            {
+              "name": "distance",
+              "value": 0.0,
+              "threshold": 0.5,
+              "passed": true,
+              "rule": "||candidate - reference|| / ||original - reference|| <= threshold"
+            }
+          ],
+          "metrics": {
+            "test_accuracy": 0.7441504178272981,
+            "test_loss": 0.7228505546336055,
+            "utility_drop": 0.0,
+            "target_accuracy": 0.6274782608695653,
+            "forgetting_gap": 0.0,
+            "canary_success": 0.00017117425539198904,
+            "canary_gap": 0.0,
+            "distance_to_reference": 0.0
+          },
+          "distance_ratio": 0.0
+        },
+        "details": {
+          "rollback_round": 2,
+          "checkpoint_state_sha256": "a1222f1cc6afd2e69508d44874cbc334a6f5a760f982652ab04ae1d0774b9b26",
+          "restored_state_sha256": "a1222f1cc6afd2e69508d44874cbc334a6f5a760f982652ab04ae1d0774b9b26",
+          "normalization_includes_target": false
+        }
+      }
+    ],
+    "versions": [
+      {
+        "version": 0,
+        "strategy": "original",
+        "parent": null,
+        "status": "superseded",
+        "state_sha256": "97c4dbb23184b3fc026f3e3b55082a19bf429ea07d4510343ddf2bada08e2e4f",
+        "checkpoint": "checkpoints/20261209T153913Z_pathmnist-unlearning-demo/original/round_008.json",
+        "created_at": "2026-12-09T15:42:45.738214+00:00"
+      },
+      {
+        "version": 1,
+        "strategy": "fed_erase",
+        "parent": 0,
+        "status": "rejected",
+        "state_sha256": "48d86c78de38902ae468f5187d944694edcad1b9a59b4f1a8157ff68b5edff61",
+        "checkpoint": "checkpoints/20261209T154140Z_pathmnist-unlearning-demo/versions/v1_fed_erase.json",
+        "created_at": "2026-12-09T15:43:36.592465+00:00"
+      },
+      {
+        "version": 2,
+        "strategy": "rollback",
+        "parent": 0,
+        "status": "active",
+        "state_sha256": "89b6106fbe8b4ee3a601a1538d70b07d74b495a0f0e68434f5530146e87074f3",
+        "checkpoint": "checkpoints/20261209T154140Z_pathmnist-unlearning-demo/versions/v2_rollback.json",
+        "created_at": "2026-12-09T15:44:30.210757+00:00"
+      }
+    ],
+    "final_decision": null,
+    "original": {
+      "test_accuracy": 0.7682451253481895,
+      "test_loss": 0.6658685012780192,
+      "target_accuracy": 0.8097391304347826,
+      "canary_success": 0.07908250599109894
+    },
+    "reference": {
+      "test_accuracy": 0.7441504178272981,
+      "test_loss": 0.7228505546336055,
+      "target_accuracy": 0.6274782608695653,
+      "canary_success": 0.00017117425539198904
+    },
+    "original_distance_to_reference": 1.5531188660904647,
+    "total_cost": {
+      "wall_seconds": 91.26720269955695,
+      "rounds": 7,
+      "bytes_communicated": 3876876,
+      "storage_bytes": 1210007
+    }
+  },
+  "canary_metrics": true,
+  "not_proven": "Approximate unlearning: measured, not proven.",
+  "finished_at": "2026-12-09T15:44:34.616021+00:00",
+  "duration_seconds": 174.53986409958452
+}
