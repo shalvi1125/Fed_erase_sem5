@@ -1,0 +1,309 @@
+{
+  "results_schema_version": 1,
+  "run_id": "20261209T125429Z_pathmnist-centralized-quick",
+  "kind": "centralized",
+  "status": "completed",
+  "started_at": "2026-12-09T12:54:29.395962+00:00",
+  "seed": 42,
+  "config_hash": "9b2ca40f1629d84377539b2eb9a1009594b959cb4d03ec7ff9b633bfaf243069",
+  "config_file": "experiments/configs/pathmnist_centralized_quick.yaml",
+  "config": {
+    "schema_version": 2,
+    "kind": "centralized",
+    "name": "pathmnist-centralized-quick",
+    "description": "PathMNIST centralized baseline on a seeded 20k subset of the official train split.",
+    "seed": 42,
+    "dataset": {
+      "name": "pathmnist",
+      "image_size": 28,
+      "max_train_samples": 20000,
+      "augment": true
+    },
+    "model": {
+      "name": "small_cnn",
+      "width": 16,
+      "dropout": 0.2
+    },
+    "training": {
+      "epochs": 5,
+      "batch_size": 128,
+      "learning_rate": 0.001,
+      "optimizer": "adam",
+      "momentum": 0.9,
+      "weight_decay": 0.0
+    },
+    "federation": null,
+    "runtime": {
+      "device": "auto",
+      "eval_batch_size": 1024
+    }
+  },
+  "git": {
+    "commit": "d0aa04f4d12c1be0f87ff62a41be2938acde7777",
+    "dirty": false
+  },
+  "labeling_note": "Hospitals are seeded partitions of a public, de-identified MedMNIST dataset; they are simulated clients, not real institutions.",
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.4.6",
+    "device": "cpu",
+    "device_name": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cuda_available": false,
+    "torch_threads": 12,
+    "deterministic_algorithms": true
+  },
+  "dataset": {
+    "name": "pathmnist",
+    "source_file": "data/medmnist/pathmnist.npz",
+    "source_sha256": "81823f52dc622e69db2db4c72f8e8e617938dd6864d3c1f23d4e49724a28ea72",
+    "class_names": [
+      "adipose",
+      "background",
+      "debris",
+      "lymphocytes",
+      "mucus",
+      "smooth muscle",
+      "normal colon mucosa",
+      "cancer-associated stroma",
+      "colorectal adenocarcinoma epithelium"
+    ],
+    "split_sizes": {
+      "train_official": 89996,
+      "train_used": 20000,
+      "val": 10004,
+      "test": 7180
+    },
+    "train_subsample_seed": 914064390,
+    "normalization": {
+      "mean": [
+        0.7402724327230883,
+        0.5330111997298915,
+        0.7056548226790712
+      ],
+      "std": [
+        0.1236903745215698,
+        0.17688228261561229,
+        0.12459126359605315
+      ]
+    }
+  },
+  "model": {
+    "name": "small_cnn",
+    "parameters": 35897
+  },
+  "metrics": {
+    "centralized": {
+      "train_samples": 20000,
+      "epochs": [
+        {
+          "epoch": 1,
+          "train_loss": 1.2823170766830445,
+          "train_accuracy": 0.53705,
+          "train_seconds": 18.96008410025388,
+          "val": {
+            "loss": 0.8984812508102228,
+            "accuracy": 0.6557377049180327,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.851104707012488,
+              0.8779564806054873,
+              0.1310763888888889,
+              0.9498269896193772,
+              0.7741573033707865,
+              0.8988183161004432,
+              0.27936145952109465,
+              0.17799043062200956,
+              0.8100558659217877
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 22.276898399926722
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.8155561450004578,
+          "train_accuracy": 0.6986,
+          "train_seconds": 19.245041800662875,
+          "val": {
+            "loss": 0.7027810030772847,
+            "accuracy": 0.7510995601759296,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.9634966378482228,
+              0.8703878902554399,
+              0.2230902777777778,
+              0.9455017301038062,
+              0.8269662921348314,
+              0.8183161004431314,
+              0.6225769669327252,
+              0.5770334928229665,
+              0.8715083798882681
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 22.627428299747407
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.6871173237800599,
+          "train_accuracy": 0.7466,
+          "train_seconds": 18.755777599290013,
+          "val": {
+            "loss": 0.5926970581396348,
+            "accuracy": 0.7925829668132747,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.9423631123919308,
+              0.9385052034058656,
+              0.4192708333333333,
+              0.9809688581314879,
+              0.8741573033707866,
+              0.7592319054652881,
+              0.7400228050171037,
+              0.738755980861244,
+              0.776536312849162
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 22.15301299933344
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.6181236927986145,
+          "train_accuracy": 0.77555,
+          "train_seconds": 18.793923299759626,
+          "val": {
+            "loss": 0.5234718246490466,
+            "accuracy": 0.8149740103958416,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.9433237271853987,
+              0.9697256385998108,
+              0.7317708333333334,
+              0.9818339100346021,
+              0.7662921348314606,
+              0.7023633677991138,
+              0.7366020524515393,
+              0.6430622009569378,
+              0.8498603351955307
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 22.13514790032059
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.5472553756713867,
+          "train_accuracy": 0.80665,
+          "train_seconds": 18.82257829979062,
+          "val": {
+            "loss": 0.5128595015851082,
+            "accuracy": 0.81187524990004,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.9865513928914506,
+              0.9271523178807947,
+              0.5217013888888888,
+              0.9506920415224913,
+              0.8325842696629213,
+              0.9401772525849336,
+              0.8323831242873432,
+              0.4813397129186603,
+              0.8156424581005587
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 22.168540899641812
+        }
+      ],
+      "loop_seconds": 111.36102849896997
+    },
+    "test": {
+      "loss": 0.6188172678097377,
+      "accuracy": 0.8018105849582172,
+      "num_samples": 7180,
+      "per_class_accuracy": [
+        0.9857997010463379,
+        1.0,
+        0.24188790560471976,
+        0.8690851735015773,
+        0.6753623188405797,
+        0.8192567567567568,
+        0.7908232118758435,
+        0.3515439429928741,
+        0.8434712084347121
+      ],
+      "per_class_count": [
+        1338,
+        847,
+        339,
+        634,
+        1035,
+        592,
+        741,
+        421,
+        1233
+      ]
+    }
+  },
+  "checkpoints": {
+    "final": {
+      "path": "checkpoints/20261209T125429Z_pathmnist-centralized-quick/final.json",
+      "weights_sha256": "911d1fcc0e67386e7616290e459f7a1cec5af311c5220ad05bd9992eefb07088"
+    }
+  },
+  "finished_at": "2026-12-09T12:56:41.130062+00:00",
+  "duration_seconds": 131.73325650021434
+}

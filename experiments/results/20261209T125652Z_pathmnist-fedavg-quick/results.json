@@ -1,0 +1,462 @@
+{
+  "results_schema_version": 1,
+  "run_id": "20261209T125652Z_pathmnist-fedavg-quick",
+  "kind": "fedavg",
+  "status": "completed",
+  "started_at": "2026-12-09T12:56:52.832909+00:00",
+  "seed": 42,
+  "config_hash": "7e876d9932076a5e885573703d7033ba6d7bb3ad09a9ea652153d9d687b1f88f",
+  "config_file": "experiments/configs/pathmnist_fedavg_quick.yaml",
+  "config": {
+    "schema_version": 2,
+    "kind": "fedavg",
+    "name": "pathmnist-fedavg-quick",
+    "description": "PathMNIST FedAvg over 3 simulated hospitals (IID) on a seeded 20k train subset.",
+    "seed": 42,
+    "dataset": {
+      "name": "pathmnist",
+      "image_size": 28,
+      "max_train_samples": 20000,
+      "augment": true
+    },
+    "model": {
+      "name": "small_cnn",
+      "width": 16,
+      "dropout": 0.2
+    },
+    "training": {
+      "epochs": 1,
+      "batch_size": 128,
+      "learning_rate": 0.001,
+      "optimizer": "adam",
+      "momentum": 0.9,
+      "weight_decay": 0.0
+    },
+    "federation": {
+      "num_clients": 3,
+      "rounds": 5,
+      "partition": "iid"
+    },
+    "runtime": {
+      "device": "auto",
+      "eval_batch_size": 1024
+    }
+  },
+  "git": {
+    "commit": "d0aa04f4d12c1be0f87ff62a41be2938acde7777",
+    "dirty": false
+  },
+  "labeling_note": "Hospitals are seeded partitions of a public, de-identified MedMNIST dataset; they are simulated clients, not real institutions.",
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.4.6",
+    "device": "cpu",
+    "device_name": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "cuda_available": false,
+    "torch_threads": 12,
+    "deterministic_algorithms": true
+  },
+  "dataset": {
+    "name": "pathmnist",
+    "source_file": "data/medmnist/pathmnist.npz",
+    "source_sha256": "81823f52dc622e69db2db4c72f8e8e617938dd6864d3c1f23d4e49724a28ea72",
+    "class_names": [
+      "adipose",
+      "background",
+      "debris",
+      "lymphocytes",
+      "mucus",
+      "smooth muscle",
+      "normal colon mucosa",
+      "cancer-associated stroma",
+      "colorectal adenocarcinoma epithelium"
+    ],
+    "split_sizes": {
+      "train_official": 89996,
+      "train_used": 20000,
+      "val": 10004,
+      "test": 7180
+    },
+    "train_subsample_seed": 914064390,
+    "normalization": {
+      "mean": [
+        0.740272432723088,
+        0.5330111997298922,
+        0.7056548226790713
+      ],
+      "std": [
+        0.12369037452157203,
+        0.17688228261560995,
+        0.12459126359605938
+      ]
+    }
+  },
+  "model": {
+    "name": "small_cnn",
+    "parameters": 35897
+  },
+  "metrics": {
+    "fedavg": {
+      "partition": {
+        "path": "experiments/results/20261209T125652Z_pathmnist-fedavg-quick/partition.json",
+        "partition_sha256": "000928e50a908c6fb62bfd9135ffcd799dbf8dc27cc8eb9e511f57395cf01e4d",
+        "clients": {
+          "hospital_a": {
+            "num_samples": 6667
+          },
+          "hospital_b": {
+            "num_samples": 6667
+          },
+          "hospital_c": {
+            "num_samples": 6666
+          }
+        }
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "val": {
+            "loss": 1.33756385141256,
+            "accuracy": 0.5329868052778889,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.9500480307396734,
+              0.6527909176915799,
+              0.009548611111111112,
+              0.8598615916955017,
+              0.3651685393258427,
+              0.8921713441654358,
+              0.0,
+              0.004784688995215311,
+              0.7751396648044693
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 12.505829700268805,
+          "clients": [
+            {
+              "client_id": "hospital_a",
+              "num_samples": 6667,
+              "train_loss": 1.736657237048197,
+              "train_accuracy": 0.36988150592470376,
+              "update_l2_norm": 2.193233534616464,
+              "train_seconds": 3.524108299985528
+            },
+            {
+              "client_id": "hospital_b",
+              "num_samples": 6667,
+              "train_loss": 1.7388269892335384,
+              "train_accuracy": 0.38188090595470225,
+              "update_l2_norm": 2.24045739839385,
+              "train_seconds": 3.2454738998785615
+            },
+            {
+              "client_id": "hospital_c",
+              "num_samples": 6666,
+              "train_loss": 1.6929773495356815,
+              "train_accuracy": 0.40054005400540055,
+              "update_l2_norm": 2.2003236710918244,
+              "train_seconds": 3.3590855998918414
+            }
+          ],
+          "checkpoint": {
+            "path": "checkpoints/20261209T125652Z_pathmnist-fedavg-quick/round_001.json",
+            "weights_sha256": "ce2a0545e7d4aa33ac7d6f305a63b79303b4faf3a8905546e287616ed3936fb2"
+          }
+        },
+        {
+          "round": 2,
+          "val": {
+            "loss": 1.0411384579468994,
+            "accuracy": 0.6034586165533786,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.94716618635927,
+              0.6877956480605487,
+              0.17274305555555555,
+              0.8979238754325259,
+              0.6640449438202247,
+              0.7732644017725259,
+              0.11174458380843785,
+              0.06220095693779904,
+              0.8980446927374302
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 12.708970800042152,
+          "clients": [
+            {
+              "client_id": "hospital_a",
+              "num_samples": 6667,
+              "train_loss": 1.2142921686172485,
+              "train_accuracy": 0.5506224688765562,
+              "update_l2_norm": 1.6028621369229605,
+              "train_seconds": 3.567360299639404
+            },
+            {
+              "client_id": "hospital_b",
+              "num_samples": 6667,
+              "train_loss": 1.2169713128698414,
+              "train_accuracy": 0.5543722813859308,
+              "update_l2_norm": 1.609131453176802,
+              "train_seconds": 3.545840200036764
+            },
+            {
+              "client_id": "hospital_c",
+              "num_samples": 6666,
+              "train_loss": 1.2125356643006067,
+              "train_accuracy": 0.5621062106210621,
+              "update_l2_norm": 1.6775380783641347,
+              "train_seconds": 3.4442362999543548
+            }
+          ],
+          "checkpoint": {
+            "path": "checkpoints/20261209T125652Z_pathmnist-fedavg-quick/round_002.json",
+            "weights_sha256": "23b279f99390a5c02cb26faa32ce28686462e0736ad751b60be03db8f9fddbd3"
+          }
+        },
+        {
+          "round": 3,
+          "val": {
+            "loss": 0.9408095648459366,
+            "accuracy": 0.6460415833666533,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.94716618635927,
+              0.6982024597918638,
+              0.12760416666666666,
+              0.9558823529411765,
+              0.7382022471910112,
+              0.8397341211225997,
+              0.45039908779931587,
+              0.16363636363636364,
+              0.7870111731843575
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 23.840578200295568,
+          "clients": [
+            {
+              "client_id": "hospital_a",
+              "num_samples": 6667,
+              "train_loss": 1.0531798143230924,
+              "train_accuracy": 0.6004199790010499,
+              "update_l2_norm": 0.9882344719655294,
+              "train_seconds": 6.419076300226152
+            },
+            {
+              "client_id": "hospital_b",
+              "num_samples": 6667,
+              "train_loss": 1.0448968711957163,
+              "train_accuracy": 0.6101694915254238,
+              "update_l2_norm": 1.0384767055374382,
+              "train_seconds": 7.054964800365269
+            },
+            {
+              "client_id": "hospital_c",
+              "num_samples": 6666,
+              "train_loss": 1.0447925505536546,
+              "train_accuracy": 0.6104110411041104,
+              "update_l2_norm": 1.0908197126793229,
+              "train_seconds": 6.939686199650168
+            }
+          ],
+          "checkpoint": {
+            "path": "checkpoints/20261209T125652Z_pathmnist-fedavg-quick/round_003.json",
+            "weights_sha256": "25b49bc72945e76def3d069e8c3f31643056a23fde76e7f60c67ee128a4d27f2"
+          }
+        },
+        {
+          "round": 4,
+          "val": {
+            "loss": 0.8374295972528957,
+            "accuracy": 0.6949220311875249,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.9173871277617676,
+              0.8789025543992431,
+              0.21180555555555555,
+              0.9688581314878892,
+              0.6674157303370787,
+              0.7754800590841949,
+              0.6750285062713797,
+              0.44688995215311006,
+              0.6990223463687151
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 23.46075460035354,
+          "clients": [
+            {
+              "client_id": "hospital_a",
+              "num_samples": 6667,
+              "train_loss": 0.9253227661194894,
+              "train_accuracy": 0.6521673916304185,
+              "update_l2_norm": 0.949064692379402,
+              "train_seconds": 6.72492660023272
+            },
+            {
+              "client_id": "hospital_b",
+              "num_samples": 6667,
+              "train_loss": 0.9523158341632784,
+              "train_accuracy": 0.6457177141142942,
+              "update_l2_norm": 0.8769651379008012,
+              "train_seconds": 6.982060300186276
+            },
+            {
+              "client_id": "hospital_c",
+              "num_samples": 6666,
+              "train_loss": 0.9397001403643496,
+              "train_accuracy": 0.648064806480648,
+              "update_l2_norm": 0.9320572627239109,
+              "train_seconds": 7.012888400815427
+            }
+          ],
+          "checkpoint": {
+            "path": "checkpoints/20261209T125652Z_pathmnist-fedavg-quick/round_004.json",
+            "weights_sha256": "55365d01acb6ded51f1ce6b47d3fdf5245f963f7868479c56814a28f7821926d"
+          }
+        },
+        {
+          "round": 5,
+          "val": {
+            "loss": 0.766396047782059,
+            "accuracy": 0.7187125149940023,
+            "num_samples": 10004,
+            "per_class_accuracy": [
+              0.9250720461095101,
+              0.8845789971617786,
+              0.1996527777777778,
+              0.9653979238754326,
+              0.7898876404494382,
+              0.7917282127031019,
+              0.6191562143671607,
+              0.5511961722488038,
+              0.7346368715083799
+            ],
+            "per_class_count": [
+              1041,
+              1057,
+              1152,
+              1156,
+              890,
+              1354,
+              877,
+              1045,
+              1432
+            ]
+          },
+          "seconds": 27.59225540049374,
+          "clients": [
+            {
+              "client_id": "hospital_a",
+              "num_samples": 6667,
+              "train_loss": 0.8764115990200589,
+              "train_accuracy": 0.6667166641667917,
+              "update_l2_norm": 0.7646528794814025,
+              "train_seconds": 7.232106699608266
+            },
+            {
+              "client_id": "hospital_b",
+              "num_samples": 6667,
+              "train_loss": 0.8700668175341719,
+              "train_accuracy": 0.6740662966851657,
+              "update_l2_norm": 0.7937086984154595,
+              "train_seconds": 8.872617399320006
+            },
+            {
+              "client_id": "hospital_c",
+              "num_samples": 6666,
+              "train_loss": 0.8522435884342657,
+              "train_accuracy": 0.6797179717971797,
+              "update_l2_norm": 0.8040453867195259,
+              "train_seconds": 7.7705670995637774
+            }
+          ],
+          "checkpoint": {
+            "path": "checkpoints/20261209T125652Z_pathmnist-fedavg-quick/round_005.json",
+            "weights_sha256": "3e48c33ba20559f7b2c1708baddae987c67c75f6057c18814d6ad839a431679b"
+          }
+        }
+      ],
+      "loop_seconds": 100.1083887014538
+    },
+    "test": {
+      "loss": 0.6748950607597329,
+      "accuracy": 0.7935933147632313,
+      "num_samples": 7180,
+      "per_class_accuracy": [
+        0.9476831091180867,
+        1.0,
+        0.2359882005899705,
+        0.8233438485804416,
+        0.8521739130434782,
+        0.7027027027027027,
+        0.7004048582995951,
+        0.4156769596199525,
+        0.8021086780210868
+      ],
+      "per_class_count": [
+        1338,
+        847,
+        339,
+        634,
+        1035,
+        592,
+        741,
+        421,
+        1233
+      ]
+    }
+  },
+  "checkpoints": {
+    "final": {
+      "path": "checkpoints/20261209T125652Z_pathmnist-fedavg-quick/final.json",
+      "weights_sha256": "006077d65fcc7cda679b33c5d65f39669c8c0437f217ba015c9d4785e81b67d6"
+    }
+  },
+  "finished_at": "2026-12-09T12:58:46.610143+00:00",
+  "duration_seconds": 113.77656610030681
+}

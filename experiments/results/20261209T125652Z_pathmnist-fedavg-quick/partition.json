@@ -1,0 +1,55 @@
+{
+  "strategy": "iid",
+  "seed": 1015325677,
+  "index_space": "pathmnist/train (official split indices)",
+  "num_clients": 3,
+  "total_samples": 20000,
+  "partition_sha256": "000928e50a908c6fb62bfd9135ffcd799dbf8dc27cc8eb9e511f57395cf01e4d",
+  "clients": {
+    "hospital_a": {
+      "num_samples": 6667,
+      "class_histogram": [
+        694,
+        693,
+        730,
+        770,
+        610,
+        873,
+        581,
+        736,
+        980
+      ],
+      "indices_sha256": "76bf20a87132c67077f6e506ee52849708300c78ca665003b40b89eb4ae8fb34"
+    },
+    "hospital_b": {
+      "num_samples": 6667,
+      "class_histogram": [
+        709,
+        708,
+        773,
+        766,
+        578,
+        931,
+        576,
+        652,
+        974
+      ],
+      "indices_sha256": "ddde2074672a465f88f9e1fe2996ec51099bdacfd0f35331720ba8a44c26900b"
+    },
+    "hospital_c": {
+      "num_samples": 6666,
+      "class_histogram": [
+        692,
+        688,
+        757,
+        800,
+        593,
+        914,
+        591,
+        689,
+        942
+      ],
+      "indices_sha256": "440c0cfa638ac04dada27fef1ab2c624f5c354702009820a9c5d8e969a61ebe5"
+    }
+  }
+}
