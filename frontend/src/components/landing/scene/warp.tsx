@@ -15,7 +15,7 @@ import {
 
 import type { ScenePalette } from "@/lib/tokens";
 
-import { easeInOutCubic, lerp, mulberry32, range, story } from "../story";
+import { easeInOutCubic, easeOutCubic, lerp, mulberry32, range, story } from "../story";
 import { GLOW, glowGlass, roundedCube } from "./materials";
 
 const STAR_FRAGMENT = `
@@ -139,26 +139,34 @@ export function Warp({ palette, lite }: { palette: ScenePalette; lite: boolean }
   useFrame(({ clock }, delta) => {
     const s = story.sections;
     const pin = s.warp.pin;
-    const visible = s.warp.view > 0.02 && s.how.view < 0.45;
+    const visible = s.warp.view > 0.02 && s.how.view < 0.3;
     if (group.current) group.current.visible = visible;
     if (!visible) return;
 
     const u = starMaterial.uniforms;
     u.uTime!.value = clock.elapsedTime;
     u.uAspect!.value = size.width / Math.max(size.height, 1);
-    u.uArc!.value = range(pin, 0.0, 0.32);
-    u.uStar!.value = pin < 0.24 ? 0 : 0.04 + easeInOutCubic(range(pin, 0.24, 0.6)) * 0.96;
-    const flashIn = range(pin, 0.55, 0.64);
-    const flashOut = range(pin, 0.64, 0.74);
+    // Beats (text windows in sections.tsx): the arcs sweep in and open wide (0-0.1),
+    // drift while the mission text shows between them (0.1-0.34), then meet and fade
+    // (0.34-0.42); the star grows (0.36-0.46) and holds, slowly, under the second text
+    // (0.46-0.66); then bloom, flash and tunnel run with no text on screen.
+    u.uArc!.value =
+      0.45 * easeOutCubic(range(pin, 0, 0.1)) + 0.07 * range(pin, 0.1, 0.34) + 0.48 * easeInOutCubic(range(pin, 0.34, 0.42));
+    u.uStar!.value =
+      pin < 0.36
+        ? 0
+        : 0.04 + 0.51 * easeOutCubic(range(pin, 0.36, 0.46)) + 0.11 * range(pin, 0.46, 0.66) + 0.34 * easeInOutCubic(range(pin, 0.66, 0.73));
+    const flashIn = range(pin, 0.69, 0.74);
+    const flashOut = range(pin, 0.74, 0.81);
     u.uFlash!.value = flashIn * (1 - flashOut);
-    u.uOpacity!.value = (1 - range(pin, 0.66, 0.72)) * range(s.warp.view, 0.02, 0.12);
+    u.uOpacity!.value = 1 - range(pin, 0.76, 0.8);
     if (starMesh.current) starMesh.current.visible = u.uOpacity!.value > 0.001;
 
-    // Tunnel: speeds up through the end of the section, fades into "How it works".
-    const tunnel = range(pin, 0.62, 0.7) * (1 - range(s.how.view, 0.2, 0.45));
+    // Tunnel: speeds up through the end of the section, fades as "How it works" arrives.
+    const tunnel = range(pin, 0.74, 0.8) * (1 - range(s.how.view, 0.08, 0.3));
     streakMaterial.opacity = tunnel;
     flyerMaterial.opacity = 0.999 * tunnel;
-    const speed = lerp(8, 70, easeInOutCubic(range(pin, 0.62, 1)));
+    const speed = lerp(8, 70, easeInOutCubic(range(pin, 0.74, 1)));
     const instanced = streaks.current;
     if (instanced) {
       instanced.visible = tunnel > 0.001;

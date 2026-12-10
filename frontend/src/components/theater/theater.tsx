@@ -221,9 +221,12 @@ export function Theater({ jobId }: { jobId: string }) {
         <div className="glass relative min-h-[300px] overflow-hidden rounded-[var(--radius-glass)]" data-scene={view}>
           {view === "3d" ? (
             <div className="h-[clamp(320px,46vw,460px)]">
-              <SceneBoundary onError={() => setSceneFailed(true)}>
-                <TheaterScene layout={layout} colors={colors} scene={scene} round={round} onReady={() => setSceneReady(true)} />
-              </SceneBoundary>
+              {/* Fades in once its first frames are drawn, instead of popping in. */}
+              <div className={`h-full transition-opacity duration-700 ease-out ${sceneReady ? "opacity-100" : "opacity-0"}`}>
+                <SceneBoundary onError={() => setSceneFailed(true)}>
+                  <TheaterScene layout={layout} colors={colors} scene={scene} round={round} onReady={() => setSceneReady(true)} />
+                </SceneBoundary>
+              </div>
               {!sceneReady ? <p className="absolute inset-0 grid place-items-center text-[12px] text-text-dim">Loading the 3D view…</p> : null}
             </div>
           ) : (

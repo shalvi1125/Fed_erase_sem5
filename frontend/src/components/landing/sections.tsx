@@ -1,7 +1,6 @@
 "use client";
 
-import gsap from "gsap";
-import { type HTMLAttributes, type ReactNode, useEffect, useRef } from "react";
+import { type HTMLAttributes, type ReactNode, type RefObject, useEffect, useRef } from "react";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Eyebrow, GlassCard, Headline } from "@/components/ui/glass";
@@ -12,6 +11,7 @@ import { AccessForm } from "./access-form";
 import { FederationArt, LedgerArt, UnlearnArt } from "./card-art";
 import { useScene, useScrollScene } from "./motion";
 import { StaticArt } from "./static-art";
+import { story } from "./story";
 
 /* ----------------------------------------------------------------- layout helpers */
 
@@ -32,7 +32,10 @@ function Scene({
   const { animate } = useScene();
   return (
     <section id={id} ref={sectionRef} aria-label={label} className={`relative ${animate ? height : ""}`}>
-      <div className={animate ? "sticky top-0 h-svh overflow-hidden" : "relative flex min-h-svh flex-col justify-center overflow-hidden py-24"}>
+      <div
+        data-scene-frame
+        className={animate ? "sticky top-0 h-svh overflow-hidden" : "relative flex min-h-svh flex-col justify-center overflow-hidden py-24"}
+      >
         {children}
       </div>
     </section>
@@ -72,47 +75,80 @@ function Words({ text, accent, className = "" }: { text: string; accent: string;
   );
 }
 
-const fadeUp = { opacity: 0, y: 36 };
-const shown = { opacity: 1, y: 0 };
+/*
+ * Order on every screen: the scene arrives first (driven by scroll, in scene/*), and
+ * only then does the text fade in; text leaves before the next scene moves in. The
+ * pin windows below are matched to the scene timings noted in each scene file.
+ */
 
 /* ----------------------------------------------------------------- a) hero */
 
+/** Publish the hero stage box (relative to the pinned viewport) so the WebGL cube rests in it. */
+function useHeroStage(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const element = ref.current;
+    const frame = element?.closest<HTMLElement>("[data-scene-frame]");
+    if (!element || !frame) return;
+    const measure = () => {
+      const box = element.getBoundingClientRect();
+      const view = frame.getBoundingClientRect();
+      if (!view.width || !view.height) return;
+      story.stage = {
+        cx: (box.left + box.width / 2 - view.left) / view.width,
+        cy: (box.top + box.height / 2 - view.top) / view.height,
+        w: box.width / view.width,
+        h: box.height / view.height,
+      };
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [ref]);
+}
+
 export function HeroSection() {
   const ref = useRef<HTMLElement>(null);
-  const { animate } = useScene();
-  useScrollScene(ref, "hero", (tl, q) => {
-    tl.to(q("[data-hero-copy]"), { yPercent: -30, opacity: 0, duration: 0.5, ease: "power1.in" }, 0.3);
-  });
-  useEffect(() => {
-    if (!animate || !ref.current) return;
-    const context = gsap.context(() => {
-      gsap.from("[data-intro]", { opacity: 0, y: 26, filter: "blur(10px)", duration: 1.3, stagger: 0.11, ease: "expo.out", delay: 0.15 });
-    }, ref);
-    return () => context.revert();
-  }, [animate]);
+  const stage = useRef<HTMLDivElement>(null);
+  useHeroStage(stage);
+  // The copy's entrance waits for the cube (data-intro, see globals.css); it leaves
+  // before the cube glides to the centre for the cards.
+  useScrollScene(ref, "hero", [{ targets: "[data-hero-copy]", from: 0, to: 0.2, hidden: { opacity: 0, y: -40 }, immediate: true }]);
 
   return (
     <Scene id="top" height="h-[190vh]" sectionRef={ref} label="Introduction">
-      <StaticArt kind="hero" />
-      <div data-hero-copy className="relative z-10 mx-auto flex h-full max-w-5xl flex-col items-center justify-center px-6 pb-[16vh] text-center">
-        <div data-intro>
-          <Eyebrow>Federated unlearning · research prototype</Eyebrow>
+      <div className="relative z-10 mx-auto flex h-full w-full max-w-[1320px] flex-col justify-center gap-2 px-6 pt-20 pb-4 md:px-12 lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-center lg:gap-10 lg:pt-0 lg:pb-0">
+        <div data-hero-copy className="text-center lg:text-left">
+          <div data-intro className="[--intro:0]">
+            <Eyebrow>Federated unlearning · research prototype</Eyebrow>
+          </div>
+          <div data-intro className="[--intro:1]">
+            <Headline
+              as="h1"
+              before="Federated AI that can"
+              accent="forget"
+              after="."
+              className="mt-6 text-[clamp(42px,7.4vw,96px)] lg:text-[clamp(56px,5.6vw,92px)]"
+            />
+          </div>
+          <p data-intro className="mx-auto mt-6 max-w-[52ch] text-[15px] leading-relaxed text-text/80 [--intro:2] lg:mx-0">
+            Simulated hospitals train one medical-image classifier together without sharing images. When one asks to
+            leave, FedErase removes its influence, checks the result against a model retrained without it, and records
+            every step.
+          </p>
+          <div data-intro className="mt-8 flex flex-wrap items-center justify-center gap-3 [--intro:3] lg:justify-start">
+            <Button size="lg" onClick={() => scrollToTarget("#request-access")}>
+              Request access <ArrowRight size={16} />
+            </Button>
+            <ButtonLink variant="ghost" size="lg" href="/login">
+              Sign in
+            </ButtonLink>
+          </div>
         </div>
-        <div data-intro>
-          <Headline as="h1" before="Federated AI that can" accent="forget" after="." className="mt-6 text-[clamp(44px,7.4vw,108px)] drop-shadow-[0_4px_30px_rgb(0_3_18/0.7)]" />
-        </div>
-        <p data-intro className="mt-6 max-w-[52ch] text-[15px] leading-relaxed text-text/80 [text-shadow:0_1px_12px_rgb(2_3_10/0.95),0_0_3px_rgb(2_3_10/0.9)]">
-          Simulated hospitals train one medical-image classifier together without sharing images. When one asks to
-          leave, FedErase removes its influence, checks the result against a model retrained without it, and records
-          every step.
-        </p>
-        <div data-intro className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <Button size="lg" onClick={() => scrollToTarget("#request-access")}>
-            Request access <ArrowRight size={16} />
-          </Button>
-          <ButtonLink variant="ghost" size="lg" href="/login">
-            Sign in
-          </ButtonLink>
+        {/* The cube's place: beside the copy on wide screens, below it on narrow ones. */}
+        <div ref={stage} data-hero-stage aria-hidden className="relative h-[28vh] w-full shrink-0 lg:h-[52vh]">
+          <StaticArt kind="hero" />
         </div>
       </div>
     </Scene>
@@ -141,10 +177,8 @@ const CARDS = [
 
 export function CardsSection() {
   const ref = useRef<HTMLElement>(null);
-  useScrollScene(ref, "cards", (tl, q) => {
-    tl.fromTo(q("[data-card]"), { opacity: 0, y: "38vh" }, { opacity: 1, y: 0, stagger: 0.07, duration: 0.32 }, 0);
-    tl.to(q("[data-card]"), { opacity: 0, y: "-16vh", stagger: 0.04, duration: 0.22, ease: "power1.in" }, 0.76);
-  });
+  // The cube reaches the centre as the section pins; then the cards rise over it.
+  useScrollScene(ref, "cards", [{ targets: "[data-card]", from: 0.05, to: 0.78, hidden: { opacity: 0, y: 80 }, stagger: 0.12 }]);
   return (
     <Scene id="features" height="h-[230vh]" sectionRef={ref} label="What FedErase does">
       <div className="relative z-10 mx-auto flex h-full w-full max-w-[1180px] items-center px-5">
@@ -170,12 +204,13 @@ export function CardsSection() {
 
 export function MissionSection() {
   const ref = useRef<HTMLElement>(null);
-  useScrollScene(ref, "mission", (tl, q) => {
-    tl.fromTo(q("[data-m]"), fadeUp, { ...shown, stagger: 0.04, duration: 0.18 }, 0.46);
-    tl.to(q("[data-m]"), { opacity: 0, duration: 0.12 }, 0.9);
-  });
+  // The glass cube grows and holds (pin 0.04-0.62); the text sits inside it, then
+  // leaves before the cube splits (0.66-0.95).
+  useScrollScene(ref, "mission", [
+    { targets: "[data-m]", from: 0.28, to: 0.62, hidden: { opacity: 0, y: 24, filter: "blur(6px)" }, stagger: 0.14 },
+  ]);
   return (
-    <Scene id="about" height="h-[250vh]" sectionRef={ref} label="What FedErase is">
+    <Scene id="about" height="h-[280vh]" sectionRef={ref} label="What FedErase is">
       <StaticArt kind="mission" />
       <div className="relative z-10 mx-auto flex h-full max-w-[1280px] items-center justify-center px-6 pb-[8vh] text-center md:px-16">
         <div className="max-w-[34ch]">
@@ -200,16 +235,21 @@ export function MissionSection() {
 
 export function WarpSection() {
   const ref = useRef<HTMLElement>(null);
-  useScrollScene(ref, "warp", (tl, q) => {
-    tl.fromTo(q("[data-w1]"), fadeUp, { ...shown, duration: 0.06 }, 0.02);
-    tl.fromTo(q("[data-w1] [data-word]"), { opacity: 0.16 }, { opacity: 1, stagger: 0.005, duration: 0.03 }, 0.05);
-    tl.to(q("[data-w1]"), { opacity: 0, y: -30, duration: 0.05 }, 0.3);
-    tl.fromTo(q("[data-w2]"), fadeUp, { ...shown, stagger: 0.03, duration: 0.07 }, 0.34);
-    tl.to(q("[data-w2]"), { opacity: 0, duration: 0.04 }, 0.53);
-    tl.fromTo(q("[data-w3]"), { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.08 }, 0.88);
-  });
+  // Arcs sweep in first (pin 0-0.08); the star grows (0.36-0.46) before the second
+  // text; the flash and tunnel (0.69+) run with no text on screen.
+  useScrollScene(
+    ref,
+    "warp",
+    [
+      { targets: "[data-w1]", from: 0.1, to: 0.34 },
+      { targets: "[data-w2]", from: 0.47, to: 0.66, stagger: 0.16 },
+    ],
+    (tl, q) => {
+      tl.fromTo(q("[data-w1] [data-word]"), { opacity: 0.22 }, { opacity: 1, stagger: 0.0035, duration: 0.03 }, 0.11);
+    },
+  );
   return (
-    <Scene id="mission" height="h-[320vh]" sectionRef={ref} label="Our mission">
+    <Scene id="mission" height="h-[340vh]" sectionRef={ref} label="Our mission">
       <StaticArt kind="warp" />
       <Layer className="z-10 flex items-center justify-center px-6">
         <div data-w1 className="max-w-[36ch] text-center">
@@ -221,21 +261,19 @@ export function WarpSection() {
           />
         </div>
       </Layer>
-      <Layer className="z-10">
-        <div data-w2 className="absolute bottom-[12vh] left-6 max-w-[16ch] md:left-16">
-          <Headline before="Influence," accent="removed" after=" on request." className="text-[clamp(30px,4.2vw,60px)] drop-shadow-[0_2px_24px_rgb(0_3_18/0.8)]" />
-        </div>
-        <div data-w2 className="absolute top-[28vh] right-6 hidden max-w-[34ch] md:right-20 md:block">
-          <Eyebrow>Escalation ladder</Eyebrow>
-          <p className="mt-4 text-[14px] leading-relaxed text-text/85 drop-shadow-[0_2px_14px_rgb(0_3_18/0.9)]">
-            If a result fails verification, FedErase escalates to a costlier method, up to retraining without the
-            hospital, and only promotes a model that passes.
-          </p>
-        </div>
-      </Layer>
-      <Layer className="z-10 flex items-end justify-center pb-[14vh]">
-        <div data-w3>
-          <Eyebrow>How it works</Eyebrow>
+      {/* Beside the star (which sits left of centre), not on top of it. */}
+      <Layer className="z-10 flex items-start justify-center px-6 pt-[16vh] md:items-center md:justify-end md:px-20 md:pt-0">
+        <div className="max-w-[32ch]">
+          <div data-w2>
+            <Headline before="Influence," accent="removed" after=" on request." className="text-[clamp(30px,4vw,56px)] drop-shadow-[0_2px_24px_rgb(0_3_18/0.85)]" />
+          </div>
+          <div data-w2 className="mt-6">
+            <Eyebrow>Escalation ladder</Eyebrow>
+            <p className="mt-4 text-[14px] leading-relaxed text-text/85 drop-shadow-[0_2px_14px_rgb(0_3_18/0.95)]">
+              If a result fails verification, FedErase escalates to a costlier method, up to retraining without the
+              hospital, and only promotes a model that passes.
+            </p>
+          </div>
         </div>
       </Layer>
     </Scene>
@@ -255,11 +293,12 @@ const STEPS = [
 
 export function HowSection() {
   const ref = useRef<HTMLElement>(null);
-  useScrollScene(ref, "how", (tl, q) => {
-    tl.fromTo(q("[data-h-title]"), fadeUp, { ...shown, duration: 0.15 }, 0);
-    tl.fromTo(q("[data-panel]"), { opacity: 0, y: "40vh" }, { opacity: 1, y: 0, duration: 0.35 }, 0.05);
-    tl.fromTo(q("[data-step]"), { opacity: 0.25 }, { opacity: 1, stagger: 0.07, duration: 0.08 }, 0.38);
-  });
+  // The tunnel has faded by the time the section pins; then title, panel and steps.
+  useScrollScene(ref, "how", [
+    { targets: "[data-h-title]", from: 0.04, to: 0.84 },
+    { targets: "[data-panel]", from: 0.04, to: 0.84, hidden: { opacity: 0, y: 90 }, delay: 0.2 },
+    { targets: "[data-step]", from: 0.04, to: 0.84, hidden: { opacity: 0, y: 14 }, delay: 0.45, stagger: 0.08 },
+  ]);
   return (
     <Scene id="how" height="h-[230vh]" sectionRef={ref} label="How it works">
       {/* Vertical light beam meeting the panel's top edge (reference). */}
@@ -294,15 +333,16 @@ export function HowSection() {
 
 export function GridSection() {
   const ref = useRef<HTMLElement>(null);
-  useScrollScene(ref, "grid", (tl, q) => {
-    tl.fromTo(q("[data-g]"), fadeUp, { ...shown, stagger: 0.04, duration: 0.15 }, 0.12);
-    tl.to(q("[data-g]"), { opacity: 0, duration: 0.1 }, 0.9);
-  });
+  // The grid has risen by the time the section pins; then the panel and its text.
+  useScrollScene(ref, "grid", [
+    { targets: "[data-g-panel]", from: 0.08, to: 0.86, hidden: { opacity: 0, y: 30 } },
+    { targets: "[data-g]", from: 0.08, to: 0.86, delay: 0.12 },
+  ]);
   return (
     <Scene id="model" height="h-[230vh]" sectionRef={ref} label="The global model">
       <StaticArt kind="grid" />
       <div className="relative z-10 mx-auto flex h-full max-w-[1280px] items-end justify-end px-6 pb-[13vh] md:px-16">
-        <div className="max-w-[38ch] rounded-3xl border border-line bg-ink-900/60 p-5 backdrop-blur-md md:p-6">
+        <div data-g-panel className="max-w-[38ch] rounded-3xl border border-line bg-ink-900/60 p-5 backdrop-blur-md md:p-6">
           <div data-g>
             <Eyebrow>The global model</Eyebrow>
           </div>
@@ -333,31 +373,25 @@ const PRINCIPLES = [
 
 export function HonestySection() {
   const ref = useRef<HTMLElement>(null);
-  useScrollScene(ref, "honesty", (tl, q) => {
-    tl.fromTo(q("[data-f1]"), fadeUp, { ...shown, stagger: 0.04, duration: 0.1 }, 0.04);
-    tl.to(q("[data-f1]"), { opacity: 0, duration: 0.06 }, 0.3);
-    tl.fromTo(q("[data-f2]"), { opacity: 0, y: 24, filter: "blur(8px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.12 }, 0.42);
-    tl.fromTo(q("[data-principle]"), fadeUp, { ...shown, stagger: 0.05, duration: 0.12 }, 0.58);
-  });
+  // The mosaic fills in while the section arrives; then one statement, in order.
+  useScrollScene(ref, "honesty", [
+    { targets: "[data-f-title]", from: 0.08, to: 0.9, hidden: { opacity: 0, y: 24, filter: "blur(8px)" } },
+    { targets: "[data-f]", from: 0.08, to: 0.9, delay: 0.25, stagger: 0.12 },
+  ]);
   return (
-    <Scene id="honesty" height="h-[260vh]" sectionRef={ref} label="What we claim, and what we don't">
+    <Scene id="honesty" height="h-[240vh]" sectionRef={ref} label="What we claim, and what we don't">
       <StaticArt kind="honesty" />
-      <Layer className="z-10 mx-auto flex max-w-[1280px] flex-col justify-end px-6 pb-[12vh] md:flex-row md:items-end md:justify-between md:px-16">
-        <div data-f1 className="max-w-[16ch]">
-          <Headline before="Every claim comes with" accent="numbers" after="." className="text-[clamp(28px,3.4vw,48px)] drop-shadow-[0_2px_24px_rgb(0_3_18/0.85)]" />
-        </div>
-        <p data-f1 className="mt-4 max-w-[38ch] text-[14px] leading-relaxed text-text/85 drop-shadow-[0_2px_14px_rgb(0_3_18/0.9)] md:mt-0">
-          Each deletion request reports forgetting, utility, distance to a model retrained without that hospital, and
-          the cost, side by side.
-        </p>
-      </Layer>
       <Layer className="z-10 flex flex-col items-center justify-center px-6 text-center">
-        <div data-f2>
-          <Headline before="Unlearning here is" accent="approximate" after="." className="text-[clamp(32px,4.6vw,68px)] drop-shadow-[0_2px_30px_rgb(0_3_18/0.85)]" />
+        <div data-f-title>
+          <Headline before="Unlearning here is" accent="approximate" after="." className="text-[clamp(32px,4.6vw,64px)] drop-shadow-[0_2px_30px_rgb(0_3_18/0.85)]" />
         </div>
-        <ul className="mt-10 grid max-w-[1040px] grid-cols-1 gap-3 text-left md:grid-cols-3 md:gap-4">
+        <p data-f className="mt-5 max-w-[58ch] text-[14.5px] leading-relaxed text-text/85 drop-shadow-[0_2px_14px_rgb(0_3_18/0.95)]">
+          <span className="text-text">Every claim comes with numbers:</span> each deletion request reports forgetting,
+          utility, distance to a model retrained without that hospital, and the cost, side by side.
+        </p>
+        <ul className="mt-8 grid max-w-[1040px] grid-cols-1 gap-3 text-left md:grid-cols-3 md:gap-4">
           {PRINCIPLES.map((p) => (
-            <li key={p.title} data-principle>
+            <li key={p.title} data-f>
               <div className="h-full rounded-2xl border border-line-strong bg-ink-900/72 p-5 backdrop-blur-md">
                 <h3 className="accent text-[22px] text-glow-100">{p.title}</h3>
                 <p className="mt-2 text-[13px] leading-relaxed text-text/80">{p.body}</p>
@@ -365,7 +399,7 @@ export function HonestySection() {
             </li>
           ))}
         </ul>
-        <p data-principle className="mt-6 max-w-[62ch] rounded-full border border-line bg-ink-900/85 px-4 py-1.5 text-[12px] text-text/85 backdrop-blur-md">
+        <p data-f className="mt-6 max-w-[62ch] rounded-full border border-line bg-ink-900/85 px-4 py-1.5 text-[12px] text-text/85 backdrop-blur-md">
           &ldquo;Hospitals&rdquo; are partitions of MedMNIST, a public, de-identified dataset. No real patient data is used.
         </p>
       </Layer>
@@ -378,11 +412,11 @@ export function HonestySection() {
 export function AccessSection() {
   const ref = useRef<HTMLElement>(null);
   const { animate } = useScene();
-  useScrollScene(ref, "access", (tl, q) => {
-    tl.fromTo(q("[data-a1]"), fadeUp, { ...shown, stagger: 0.04, duration: 0.12 }, 0.02);
-    tl.to(q("[data-a1]"), { opacity: 0, y: -24, duration: 0.08 }, 0.26);
-    tl.fromTo(q("[data-a2]"), { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.14 }, 0.32);
-  });
+  // The globe arrives before the copy; it dims (pin 0.3-0.42) before the form shows.
+  useScrollScene(ref, "access", [
+    { targets: "[data-a1]", from: 0.05, to: 0.3 },
+    { targets: "[data-a2]", from: 0.38, to: 2, hidden: { opacity: 0, scale: 0.94 } },
+  ]);
 
   /** Keyboard users can reach the form before scrolling to it: bring it into view. */
   const revealForm = () => {

@@ -6,7 +6,7 @@ import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, typ
 
 import type { ScenePalette } from "@/lib/tokens";
 
-import { easeOutCubic, lerp, range, story } from "../story";
+import { easeInOutCubic, easeOutCubic, lerp, range, story } from "../story";
 
 /** Smooth 3D value noise -> pseudo-continents. Decorative: not real geography. */
 function makeNoise(seed: number) {
@@ -144,8 +144,8 @@ export function Globe({ palette, lite }: { palette: ScenePalette; lite: boolean 
     const visible = s.view > 0.02;
     g.visible = visible;
     if (!visible) return;
-    const enter = easeOutCubic(range(s.view, 0.02, 0.42));
-    const formPhase = range(s.pin, 0.25, 0.5);
+    const enter = easeOutCubic(range(s.view, 0.02, 0.3));
+    const formPhase = easeInOutCubic(range(s.pin, 0.3, 0.42));
     g.scale.setScalar(lerp(1.4, 2.35, enter));
     g.position.set(0, lerp(-1.2, 0, enter), 0);
     if (spin.current) spin.current.rotation.y = clock.elapsedTime * 0.06;

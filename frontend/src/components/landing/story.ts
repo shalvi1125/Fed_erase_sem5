@@ -15,10 +15,22 @@ export interface SectionProgress {
   pin: number;
 }
 
+/**
+ * Where the hero cube rests, as fractions of the viewport (centre x/y, width, height).
+ * The hero layout owns this box (`data-hero-stage`) so the cube never sits behind text.
+ */
+export interface Stage {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+}
+
 export const story = {
   sections: Object.fromEntries(SECTIONS.map((id) => [id, { view: 0, pin: 0 }])) as Record<SectionId, SectionProgress>,
   /** Normalised pointer position (-1..1) for a little parallax. */
   pointer: { x: 0, y: 0 },
+  stage: { cx: 0.72, cy: 0.52, w: 0.4, h: 0.55 } as Stage,
 };
 
 export const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);

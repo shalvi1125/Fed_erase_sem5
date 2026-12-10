@@ -184,6 +184,11 @@ stack and the `E2E_*` accounts, see `frontend/e2e/README.md`).
   refresh cookie is SameSite=Strict, so app and API must be same-site. Client-only
   pages get their tab title from a tiny server `layout.tsx`. Scene code mutates
   three.js objects in `useFrame` (eslint `react-hooks/immutability` is off there only).
+- Landing order: scene first, then text. Hero copy and chrome wait for the cube's
+  `onIntro` (`data-reveal`, CSS in `globals.css`); section text uses `useScrollScene`
+  beats (time-based fades inside pin windows matched to the scene timings), never
+  text over a moving scene or a hero cube behind copy. `StaticArt` is only drawn
+  without WebGL or with reduced motion.
 - Line endings are LF (`.gitattributes`). Checkpoints, datasets and non-JSON results
   are git-ignored (verified by `tests/test_repo_contracts.py::test_gitignore`).
 

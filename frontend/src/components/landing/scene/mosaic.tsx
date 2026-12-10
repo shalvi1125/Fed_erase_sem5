@@ -30,14 +30,14 @@ const FRAGMENT = `
     vec3 tile = mix(uCore * 1.6, mix(uPale, uCore, h2) * (0.75 + 0.35 * h2), dense);
     vec3 col = mix(base, tile * flicker, lit);
     col *= mix(0.55, 1.0, gap);
-    // A darker band keeps the statement readable on the pale mosaic.
-    float band = (1.0 - smoothstep(0.0, 0.28, abs(vUv.y - 0.5))) * dense;
-    col *= 1.0 - band * 0.55;
+    // A darker band keeps the statement and principles readable on the pale mosaic.
+    float band = (1.0 - smoothstep(0.08, 0.4, abs(vUv.y - 0.5))) * dense;
+    col *= 1.0 - band * 0.62;
     gl_FragColor = vec4(col, uOpacity);
     #include <colorspace_fragment>
   }`;
 
-/** Scene f: mosaic tiles that fill in behind the honesty statement. */
+/** Scene f: mosaic tiles that fill in as the section arrives, behind the honesty statement. */
 export function Mosaic({ palette }: { palette: ScenePalette }) {
   const { size } = useThree();
   const mesh = useRef<Mesh>(null);
@@ -66,11 +66,12 @@ export function Mosaic({ palette }: { palette: ScenePalette }) {
 
   useFrame(({ clock }) => {
     const s = story.sections;
-    const opacity = range(s.honesty.view, 0.12, 0.3) * (1 - range(s.access.view, 0.05, 0.25));
+    const opacity = range(s.honesty.view, 0.08, 0.2) * (1 - range(s.access.view, 0.05, 0.25));
     if (mesh.current) mesh.current.visible = opacity > 0.001;
     const u = material.uniforms;
     u.uTime!.value = clock.elapsedTime;
-    u.uProgress!.value = range(s.honesty.pin, 0.0, 0.7);
+    // Sparse -> dense while the section arrives; the text appears once it is full.
+    u.uProgress!.value = range(s.honesty.view, 0.1, 0.3);
     u.uOpacity!.value = opacity;
     u.uRes!.value = [size.width, size.height];
   });

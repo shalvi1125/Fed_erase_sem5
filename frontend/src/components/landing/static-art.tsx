@@ -91,19 +91,19 @@ function Mosaic() {
 export type ArtKind = "hero" | "mission" | "warp" | "how" | "grid" | "honesty" | "globe";
 
 /**
- * Static stand-ins for the WebGL scenes: shown while the canvas loads and kept
- * when the user prefers reduced motion or the browser has no WebGL.
+ * Static stand-ins for the WebGL scenes, used only when the user prefers reduced
+ * motion or the browser has no WebGL. While WebGL is loading nothing is drawn, so
+ * a picture never flashes up before the real scene.
  */
 export function StaticArt({ kind }: { kind: ArtKind }) {
-  const { canvasReady } = useScene();
-  const base = `pointer-events-none absolute inset-0 -z-0 flex items-center justify-center transition-opacity duration-700 ${canvasReady ? "opacity-0" : "opacity-100"}`;
+  const { mode } = useScene();
+  if (mode !== "static") return null;
+  const base = "pointer-events-none absolute inset-0 -z-0 flex items-center justify-center animate-[art-in_0.7s_ease-out_both]";
   switch (kind) {
     case "hero":
       return (
         <div aria-hidden className={base}>
-          <div className="mt-[34vh] opacity-90">
-            <IsoCube size={300} />
-          </div>
+          <IsoCube size={240} />
         </div>
       );
     case "mission":

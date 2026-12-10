@@ -9,7 +9,7 @@ import { NavAuthActions } from "@/components/nav-auth-actions";
 import { useLiteDevice, useReducedMotion, useWebGLSupport } from "@/lib/hooks";
 
 import { Footer } from "./footer";
-import { PointerTracker, SceneContext, type SceneContextValue, SmoothScroll } from "./motion";
+import { PointerTracker, SceneContext, type SceneContextValue, type SceneMode, SmoothScroll } from "./motion";
 import {
   AccessSection,
   CardsSection,
@@ -38,19 +38,26 @@ class SceneBoundary extends Component<{ onError: () => void; children: ReactNode
   }
 }
 
-/** Wait for an idle moment so the canvas doesn't compete with first paint. */
-function useIdle(enabled: boolean): boolean {
-  const [idle, setIdle] = useState(false);
+/**
+ * The hero copy waits for the cube to assemble. If the scene is slow to load (or
+ * never signals), show the copy anyway after this long.
+ */
+const LOAD_FAILSAFE_MS = 5000;
+const INTRO_FAILSAFE_MS = 3200;
+
+/** Text is revealed once the scene has played its intro (or straight away without WebGL). */
+function useReveal(mode: SceneMode, canvasReady: boolean): [boolean, () => void] {
+  const [introDone, setIntroDone] = useState(false);
+  const onIntro = useCallback(() => setIntroDone(true), []);
   useEffect(() => {
-    if (!enabled) return;
-    if ("requestIdleCallback" in window) {
-      const handle = window.requestIdleCallback(() => setIdle(true), { timeout: 1200 });
-      return () => window.cancelIdleCallback(handle);
-    }
-    const timer = setTimeout(() => setIdle(true), 300);
+    if (introDone || mode === "static") return;
+    // Reloaded part-way down the page: there is no hero intro to wait for.
+    const midPage = window.scrollY > window.innerHeight * 0.6;
+    const wait = midPage ? 0 : canvasReady ? INTRO_FAILSAFE_MS : LOAD_FAILSAFE_MS;
+    const timer = setTimeout(() => setIntroDone(true), wait);
     return () => clearTimeout(timer);
-  }, [enabled]);
-  return idle;
+  }, [introDone, mode, canvasReady]);
+  return [introDone || mode === "static", onIntro];
 }
 
 const LANDING_LINKS = [
@@ -68,8 +75,8 @@ export function Landing() {
   const [failed, setFailed] = useState(false);
   const [canvasReady, setCanvasReady] = useState(false);
 
-  const mode = reduced || webgl === false || failed ? "static" : webgl === null ? "pending" : "webgl";
-  const idle = useIdle(mode === "webgl");
+  const mode: SceneMode = reduced || webgl === false || failed ? "static" : webgl === null ? "pending" : "webgl";
+  const [revealed, onIntro] = useReveal(mode, canvasReady);
   const onReady = useCallback(() => setCanvasReady(true), []);
   const onError = useCallback(() => {
     setFailed(true);
@@ -85,27 +92,30 @@ export function Landing() {
     <SceneContext.Provider value={scene}>
       <SmoothScroll enabled={!reduced} />
       <PointerTracker />
-      <div aria-hidden className="glow-field fixed inset-0 -z-10" />
-      {mode === "webgl" && idle ? (
-        <div aria-hidden className={`fixed inset-0 z-0 transition-opacity duration-1000 ${canvasReady ? "opacity-100" : "opacity-0"}`}>
-          <SceneBoundary onError={onError}>
-            <StoryCanvas lite={lite} onReady={onReady} />
-          </SceneBoundary>
-        </div>
-      ) : null}
-      <TopNav links={LANDING_LINKS} right={<NavAuthActions />} />
-      <main id="main" className="relative z-10">
-        <HeroSection />
-        <CardsSection />
-        <MissionSection />
-        <WarpSection />
-        <HowSection />
-        <GridSection />
-        <HonestySection />
-        <AccessSection />
-      </main>
-      <Footer />
-      <PageChrome accessAnchor="#request-access" />
+      {/* data-reveal gates the hero copy and page chrome (see globals.css): scene first, then text. */}
+      <div data-reveal={revealed ? "in" : "out"}>
+        <div aria-hidden className="glow-field fixed inset-0 -z-10" />
+        {mode === "webgl" ? (
+          <div aria-hidden className={`fixed inset-0 z-0 transition-opacity duration-700 ease-out ${canvasReady ? "opacity-100" : "opacity-0"}`}>
+            <SceneBoundary onError={onError}>
+              <StoryCanvas lite={lite} onReady={onReady} onIntro={onIntro} />
+            </SceneBoundary>
+          </div>
+        ) : null}
+        <TopNav links={LANDING_LINKS} right={<NavAuthActions />} />
+        <main id="main" className="relative z-10">
+          <HeroSection />
+          <CardsSection />
+          <MissionSection />
+          <WarpSection />
+          <HowSection />
+          <GridSection />
+          <HonestySection />
+          <AccessSection />
+        </main>
+        <Footer />
+        <PageChrome accessAnchor="#request-access" />
+      </div>
     </SceneContext.Provider>
   );
 }

@@ -27,7 +27,7 @@ function Rig() {
   return null;
 }
 
-/** Tell the page once real frames are on screen, so the static art can fade out. */
+/** Tell the page once real frames are on screen, so the canvas can fade in. */
 function ReadySignal({ onReady }: { onReady: () => void }) {
   const frames = useRef(0);
   useFrame(() => {
@@ -40,8 +40,9 @@ function ReadySignal({ onReady }: { onReady: () => void }) {
 /**
  * The landing page's single WebGL canvas (lazy-loaded). Every scene reads scroll
  * progress from `story`; `lite` (phones) drops post-processing and instance counts.
+ * `onReady`: first frames are on screen. `onIntro`: the hero cube has assembled.
  */
-export default function StoryCanvas({ lite, onReady }: { lite: boolean; onReady: () => void }) {
+export default function StoryCanvas({ lite, onReady, onIntro }: { lite: boolean; onReady: () => void; onIntro: () => void }) {
   const palette = useMemo(() => scenePalette(), []);
   return (
     <Canvas
@@ -72,7 +73,7 @@ export default function StoryCanvas({ lite, onReady }: { lite: boolean; onReady:
           <Lightformer form="ring" intensity={3} color={palette.core} position={[4, 3, 5]} scale={2.2} />
         </Environment>
         <Backdrop palette={palette} />
-        <CubeCluster palette={palette} />
+        <CubeCluster palette={palette} onIntro={onIntro} />
         <SplitCubes palette={palette} />
         <Warp palette={palette} lite={lite} />
         <CubeGrid palette={palette} lite={lite} />

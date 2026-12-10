@@ -39,6 +39,7 @@ export function TopNav({
 
   return (
     <header
+      data-chrome
       className={`fixed inset-x-0 top-0 z-50 transition-[background-color,backdrop-filter,border-color] duration-500 ${
         scrolled
           ? `border-b border-line/60 backdrop-blur-xl ${solid ? "bg-ink-900/90" : "bg-ink-900/45"}`

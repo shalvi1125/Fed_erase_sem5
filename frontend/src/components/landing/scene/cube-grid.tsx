@@ -65,7 +65,7 @@ export function CubeGrid({ palette, lite }: { palette: ScenePalette; lite: boole
     const time = clock.elapsedTime;
     const wave = (1 - ((time * 0.35) % 1)) * (half + 1.5); // inward
     tiles.forEach((tile, i) => {
-      const rise = easeOutCubic(range(enter, 0.08 + tile.ring * 0.015, 0.4 + tile.ring * 0.015));
+      const rise = easeOutCubic(range(enter, 0.06 + tile.ring * 0.012, 0.25 + tile.ring * 0.012));
       o.position.set(tile.x * 1.06, lerp(-7, tile.height, rise) - leave * (2 + tile.ring * 0.4), tile.z * 1.06);
       o.rotation.set(0, 0, 0);
       o.scale.setScalar(tile.ring === 0 ? 1.08 : 1);

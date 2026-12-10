@@ -21,6 +21,7 @@ export function ScrollMeter() {
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent}
+      data-chrome
       className="pointer-events-none fixed top-1/2 left-7 z-40 hidden -translate-y-1/2 flex-col items-center md:flex"
     >
       <span aria-hidden className="h-1.5 w-3.5 border-x border-t border-text/70" />
@@ -58,7 +59,7 @@ function RailButton({ label, children, href, onClick }: { label: string; childre
 export function LinkRail({ accessAnchor }: { accessAnchor?: string }) {
   const { scrollable } = useScrollProgress();
   return (
-    <nav aria-label="Quick links" className="fixed top-1/2 right-6 z-40 hidden -translate-y-1/2 flex-col gap-2 md:flex">
+    <nav aria-label="Quick links" data-chrome className="fixed top-1/2 right-6 z-40 hidden -translate-y-1/2 flex-col gap-2 md:flex">
       {GITHUB_URL ? (
         <RailButton label="Source code on GitHub" href={GITHUB_URL}>
           <GitHub size={15} />
@@ -85,6 +86,7 @@ export function ScrollHint() {
   return (
     <div
       aria-hidden
+      data-chrome
       className={`pointer-events-none fixed right-5 bottom-5 z-40 hidden items-center gap-1.5 rounded-full border border-line bg-ink-900/70 px-3 py-1.5 text-[12px] backdrop-blur-md transition-opacity duration-500 md:flex ${visible ? "opacity-100" : "opacity-0"}`}
     >
       <ArrowDown size={13} className="text-text" />
