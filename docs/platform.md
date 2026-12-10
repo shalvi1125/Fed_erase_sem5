@@ -22,9 +22,10 @@ response, and that C's deletion request is untouched. A mutation check (scoping
 switched off) makes 10 of those probes fail.
 
 What is shared across tenants: the list of global model versions (the id of another
-hospital's unlearning job is hidden), training jobs and their round-level events.
-Per-client training metrics (`fl.client_update`) are visible only to that client's
-hospital.
+hospital's unlearning job is hidden), training jobs and their round-level events, and
+the public dataset's preview. Per-client training events (`fl.client_ready` with the
+hospital's share of the data, `fl.client_update` with its local metrics) are visible
+only to that client's hospital.
 
 ## Accounts: no public sign-up
 
@@ -109,7 +110,19 @@ Other defaults:
     hash-checked files on disk;
   - checks that the deltas reconstruct the model;
   - registers the model as version 0 of a new lineage and promotes it.
-  Hospitals with a completed deletion are left out.
+  Hospitals with a completed deletion are left out. Before round 1 it records what
+  the run trains on: `fl.dataset` (class names, training images per class summed over
+  the hospitals, split sizes, hospitals, rounds, optimiser settings) and one
+  `fl.client_ready` per hospital (its sample count, class counts and join round,
+  scoped to that hospital). After the rounds, `fl.reconstruction_checked` records the
+  reconstruction check (records, max error, tolerance, passed). The job result names
+  the `dataset`.
+- **Dataset preview:** `GET /datasets/{dataset}/preview` (any signed-in user) returns
+  MedMNIST's own metadata (title, description, licence, image size, channels, split
+  sizes), the training images per class and six example images per class as PNG data
+  URLs. The examples come from the official **test** split, never from a hospital's
+  training data (`examples_from: "official test split"`). An unknown dataset, or one
+  that is not downloaded yet, is a 404; the endpoint never downloads anything.
 - **`unlearn`:**
   - rebuilds the original federation from its training job (deterministic partition,
     hash-checked checkpoints, reconstruction re-checked);
@@ -118,7 +131,8 @@ Other defaults:
 - **Events:** stored in `job_events` with the envelope `{id, job_id, type, ts, payload}`.
   `id` is a per-job sequence number. Types:
   - `job.queued|started|succeeded|failed`;
-  - `fl.round_started`, `fl.client_update`, `fl.round_aggregated`;
+  - `fl.dataset`, `fl.client_ready`, `fl.round_started`, `fl.client_update`,
+    `fl.round_aggregated`, `fl.reconstruction_checked`;
   - `reference.round`, `reference.ready` (the verification reference being retrained),
     `verify.baseline` (original and reference evaluations, thresholds);
   - `policy.decided`, `unlearn.influence_loaded` (with per-layer-group norms),

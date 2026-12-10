@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -26,14 +27,20 @@ from federase.db.contributions import DbContributionRepository
 from federase.db.models import DeletionRequest, Hospital, Job, ModelVersionRow
 from federase.db.session import SessionFactory, transaction
 from federase.jobs.events import DbEventEmitter
-from federase.ml.experiment import recorded_run
+from federase.ml.experiment import Federation, TrainingData, recorded_run
 from federase.ml.federated.fedavg import ClientUpdate, RoundSummary
 from federase.ml.training.checkpoint import load_checkpoint
 from federase.ml.training.evaluator import evaluate
 from federase.ml.unlearning.baselines import communication_bytes, model_bytes
 from federase.ml.unlearning.runner import train_original
 
-__all__ = ["list_training_configs", "load_training_config", "promote", "run_training_job"]
+__all__ = [
+    "dataset_events",
+    "list_training_configs",
+    "load_training_config",
+    "promote",
+    "run_training_job",
+]
 
 MAX_RECONSTRUCTION_ERROR = 1e-3
 
@@ -73,12 +80,74 @@ def list_training_configs(settings: CoreSettings) -> list[tuple[str, ExperimentC
     return found
 
 
+def dataset_events(
+    config: ExperimentConfig, prepared: TrainingData, federation: Federation
+) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]:
+    """Payloads of ``fl.dataset`` and of one ``fl.client_ready`` per hospital.
+
+    ``fl.dataset`` holds only federation-wide facts (dataset, split sizes, summed class
+    counts, training settings); each hospital's own size and class mix goes into its
+    ``fl.client_ready``, which is visible only to that hospital and platform roles.
+    Counts are of the data as trained (canaries included).
+    """
+    data = prepared.data
+    setup = federation.setup
+    total = np.zeros(data.num_classes, dtype=np.int64)
+    clients: list[tuple[str, dict[str, Any]]] = []
+    for client in setup.clients:
+        counts = np.bincount(client.data.labels.numpy(), minlength=data.num_classes)
+        total += counts
+        validation = federation.client_val.get(client.client_id)
+        clients.append(
+            (
+                client.client_id,
+                {
+                    "client_id": client.client_id,
+                    "num_samples": client.num_samples,
+                    "class_counts": [int(c) for c in counts],
+                    "join_round": int(setup.join_rounds.get(client.client_id, 1)),
+                    "val_samples": None if validation is None else len(validation),
+                },
+            )
+        )
+    dataset = {
+        "name": data.name,
+        "class_names": list(data.class_names),
+        "channels": data.in_channels,
+        "image_size": int(data.train.images.shape[-1]),
+        "train_samples": int(total.sum()),
+        "val_samples": len(setup.val),
+        "test_samples": len(data.test),
+        "class_counts": [int(c) for c in total],
+        "hospitals": len(setup.clients),
+        "rounds": setup.rounds,
+        "local_epochs": setup.training.epochs,
+        "batch_size": setup.training.batch_size,
+        "learning_rate": setup.training.learning_rate,
+        "optimizer": setup.training.optimizer,
+        "model": config.model.name,
+    }
+    return dataset, clients
+
+
 class _Progress:
     """Turns FedAvg callbacks into job events (client metrics only to their hospital)."""
 
-    def __init__(self, emitter: DbEventEmitter, hospitals: Mapping[str, uuid.UUID]) -> None:
+    def __init__(
+        self,
+        emitter: DbEventEmitter,
+        hospitals: Mapping[str, uuid.UUID],
+        config: ExperimentConfig,
+    ) -> None:
         self._emitter = emitter
         self._hospitals = hospitals
+        self._config = config
+
+    def on_prepared(self, prepared: TrainingData, federation: Federation) -> None:
+        dataset, clients = dataset_events(self._config, prepared, federation)
+        self._emitter.record("fl.dataset", dataset)
+        for client_id, payload in clients:
+            self._emitter.record("fl.client_ready", payload, hospital_id=self._hospitals[client_id])
 
     def on_round_start(self, round_index: int, participants: tuple[str, ...]) -> None:
         self._emitter.record(
@@ -172,7 +241,7 @@ def run_training_job(
             hospital_ids=hospitals,
             root=run.checkpoint_dir / "contributions",
         )
-        progress = _Progress(emitter, hospitals)
+        progress = _Progress(emitter, hospitals, config)
         started = time.perf_counter()
         original = train_original(
             config,
@@ -181,7 +250,17 @@ def run_training_job(
             repository=repository,
             observer=progress,
             on_round_start=progress.on_round_start,
+            on_prepared=progress.on_prepared,
             exclude=excluded,
+        )
+        emitter.record(
+            "fl.reconstruction_checked",
+            {
+                "records": len(original.records),
+                "max_abs_error": original.reconstruction_error,
+                "tolerance": MAX_RECONSTRUCTION_ERROR,
+                "passed": original.reconstruction_error <= MAX_RECONSTRUCTION_ERROR,
+            },
         )
         if original.reconstruction_error > MAX_RECONSTRUCTION_ERROR:
             raise ValueError("stored contributions do not reconstruct the trained model")
@@ -205,6 +284,7 @@ def run_training_job(
         "results": results_path,
         "original_dir": original_dir,
         "contributions_root": contributions,
+        "dataset": config.dataset.name,
         "participants": [c.client_id for c in original.setup.clients],
         "excluded": excluded,
         "rounds": original.setup.rounds,

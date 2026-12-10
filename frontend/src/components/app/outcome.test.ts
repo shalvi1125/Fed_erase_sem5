@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeCost, points, readOutcome } from "./outcome";
+import { compareModels, describeCost, formatSeconds, points, readOutcome } from "./outcome";
 
 // Test fixture shaped like the backend's jobs/unlearn.py::_summary output.
 const SUMMARY = {
@@ -79,5 +79,35 @@ describe("formatting", () => {
     expect(describeCost({ wallSeconds: 12.34, rounds: 1, bytesCommunicated: 2_500_000, storageBytes: null })).toBe("12.3 s · 1 round · 2.5 MB");
     expect(describeCost({ wallSeconds: null, rounds: 3, bytesCommunicated: null, storageBytes: null })).toBe("3 rounds");
     expect(describeCost(null)).toBe("—");
+  });
+});
+
+describe("compareModels", () => {
+  const training = { wallSeconds: 300, rounds: 10, bytesCommunicated: 9_000_000, storageBytes: 40_000_000 };
+
+  it("puts original, promoted unlearned and retrained side by side in a fixed order", () => {
+    const models = compareModels(readOutcome(SUMMARY), training);
+    expect(models.map((m) => m.kind)).toEqual(["original", "unlearned", "retrained"]);
+    const [original, unlearned, retrained] = models;
+    expect(original).toMatchObject({ label: "Original v0", testAccuracy: 0.77, targetAccuracy: 0.9, distanceRatio: 1, cost: training });
+    // The promoted attempt (v2, rollback), not the failed first attempt.
+    expect(unlearned).toMatchObject({ label: "Unlearned v2", testAccuracy: 0.76, targetAccuracy: 0.68, distanceRatio: 0 });
+    expect(unlearned!.cost?.wallSeconds).toBe(12.84);
+    expect(retrained).toMatchObject({ label: "Retrained", testAccuracy: 0.76, targetAccuracy: 0.68, distanceRatio: 0 });
+  });
+
+  it("leaves the unlearned model unmeasured when nothing was promoted", () => {
+    const failed = readOutcome({ ...SUMMARY, outcome: "failed", promoted_version: null, attempts: [SUMMARY.attempts[0]] });
+    const unlearned = compareModels(failed, null)[1]!;
+    expect(unlearned).toMatchObject({ label: "Unlearned", testAccuracy: null, targetAccuracy: null, distanceRatio: null });
+    expect(compareModels(failed, null)[0]!.cost).toBeNull();
+  });
+});
+
+describe("formatSeconds", () => {
+  it("formats short and long durations", () => {
+    expect(formatSeconds(42.06)).toBe("42.1 s");
+    expect(formatSeconds(125)).toBe("2m 5s");
+    expect(formatSeconds(null)).toBe("—");
   });
 });

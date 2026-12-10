@@ -237,6 +237,7 @@ def train_original(
     repository: ContributionRepository | None = None,
     observer: UpdateTracker | None = None,
     on_round_start: Callable[[int, tuple[str, ...]], None] | None = None,
+    on_prepared: Callable[[TrainingData, Federation], None] | None = None,
     exclude: Sequence[str] = (),
 ) -> TrainedOriginal:
     """Train the federation (minus ``exclude``) while storing every weighted delta.
@@ -248,9 +249,12 @@ def train_original(
         repository: Where contributions go (default: files under the run's checkpoints).
         observer: Extra tracker receiving every update/round (progress reporting).
         on_round_start: Called with each round's index and participants.
+        on_prepared: Called once the data is loaded and split, before round 1.
         exclude: Hospitals left out of the federation entirely.
     """
     unlearning, device, prepared, federation = _prepare(config, settings, run, exclude)
+    if on_prepared is not None:
+        on_prepared(prepared, federation)
     model = initial_model(config, prepared.data, device)
     original_dir = run.checkpoint_dir / "original"
     if repository is None:

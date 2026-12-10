@@ -13,6 +13,7 @@ from federase.api.middleware import RequestContextMiddleware, SecurityHeadersMid
 from federase.api.routes.admin import admin_router, public_router
 from federase.api.routes.audit import router as audit_router
 from federase.api.routes.auth import router as auth_router
+from federase.api.routes.datasets import router as datasets_router
 from federase.api.routes.deletions import router as deletions_router
 from federase.api.routes.health import router as health_router
 from federase.api.routes.jobs import router as jobs_router
@@ -36,6 +37,7 @@ OPENAPI_TAGS: Final[list[dict[str, Any]]] = [
     {"name": "admin", "description": "Platform administration (platform admins)."},
     {"name": "hospitals", "description": "Tenants and their recorded contributions."},
     {"name": "models", "description": "Versions of the global model."},
+    {"name": "datasets", "description": "Public dataset metadata and test-split examples."},
     {"name": "jobs", "description": "Training/unlearning jobs and their event streams."},
     {"name": "unlearning", "description": "Unlearning Theater snapshot and the HTML report."},
     {"name": "deletions", "description": "Four-eyes deletion requests."},
@@ -124,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         hospitals_router,
         models_router,
         jobs_router,
+        datasets_router,
         unlearning_router,
         deletions_router,
         audit_router,

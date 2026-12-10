@@ -159,6 +159,30 @@ class TrainingConfigOut(BaseModel):
     seed: int
 
 
+class DatasetClassOut(BaseModel):
+    """One label of the dataset: training-split size and example images (PNG data URLs)."""
+
+    index: int
+    name: str
+    train_count: int
+    examples: list[str]
+
+
+class DatasetPreviewOut(BaseModel):
+    """What the training data looks like. Examples come from the public official test split."""
+
+    name: str
+    title: str
+    description: str
+    license: str
+    task: str
+    channels: int
+    image_size: int
+    split_sizes: dict[str, int]
+    classes: list[DatasetClassOut]
+    examples_from: Literal["official test split"] = "official test split"
+
+
 class JobOut(Row):
     """A background job and its outcome."""
 

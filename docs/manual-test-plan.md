@@ -127,17 +127,21 @@ Sign out, then sign in as the platform admin again (the admin's overview now sho
 ## 3. The trained model (already trained for you)
 
 **T12 Platform admin overview.**
-Expect:
+Expect, below "What to do next":
 - Active global model: **v0**, strategy fedavg, test accuracy **76.8%**.
-- Jobs: one "Federated training", Succeeded.
-- Hospitals and invitations: Hospital A, B and C (simulated PathMNIST partitions).
-  Hospital C and A show "1 accepted" after T08 and T10.
-- Access-request inbox: your request from T04.
 - Approval inbox: "Nothing to approve".
 - Original vs unlearned vs retrained: "No finished deletions yet".
+- Hospitals and invitations: one row per hospital (Hospital A, B, C) with an
+  "admins" chip; Hospital C and A show "1 admin" after T08 and T10.
+- Access-request inbox: your request from T04, with a status chip.
+- There is no Jobs card and no Audit chain card on this page (they live under Jobs
+  and Audit).
 
 **T13 Models page.**
-Expect: v0, fedavg, Active, 76.8%.
+Expect: a card for v0 ("trained by FedAvg", Active, 76.8% with a bar) and, under
+"What the models learn from", the PathMNIST gallery: nine tissue classes, three real
+example images each (from the public test split), a share bar per class.
+"Show the numbers" opens the table with the weights SHA-256.
 
 **T14 Contribution history (hospital dashboards).**
 Expect:
@@ -247,16 +251,18 @@ to this job, request and versions ("Filtered to ... records · Show all").
 **T27 Platform admin overview.**
 Expect:
 - Active model **v2**, strategy rollback, 74.4%.
-- The comparison table shows the three rows from T21 plus time, communication and
-  storage.
-- Jobs lists the unlearning job with a "Theater" link.
-- "Verify hash chain" says "Chain intact: N entries checked".
+- "Original vs unlearned vs retrained" shows three column graphs (accuracy,
+  forgetting with a dashed "goal = retrained" line, storage), one column per model
+  from T21. "Show the numbers" opens a table that adds distance to the retrained
+  model, time and communication.
+- On the Audit page, "Verify hash chain" says "Chain intact: N entries checked".
 
 **T28 Hospital C overview.**
 Expect:
 - Versions: v2 rollback **Active** 74.4%, v1 fed erase **Rejected** 71.3%, v0 fedavg
   **Superseded** 76.8%.
-- Contribution history: all 6 rows **Erased**, with a time.
+- Contribution history: six round squares (R3 to R8), all ticked **erased**
+  ("All 6 erased"); "Show the numbers" lists them with the time.
 - My deletion requests: **Completed**, with a Theater link.
 - My audit trail includes `deletion.completed` and `contributions.deleted`.
 
@@ -285,16 +291,27 @@ buttons anywhere.
 
 **T31a Start training.** As the platform admin open Jobs (or click "Start training"
 in the overview's next-step panel on a fresh database).
-Expect: a "Train the global model" panel showing the demo config
-(pathmnist-unlearning-demo: 3 simulated hospitals, 8 rounds, pathmnist, seed 42) and
-"Start federated training". Click it: you land on the job's progress page. It shows
-Queued, then "Starting: loading the dataset...", then "Round r of 8", with a progress
-bar, a validation-accuracy chart and one row per round (who took part, accuracy,
-the hospital updates you may see). Hospital admins see the same page with
-participant counts instead of names. When it finishes, the result panel shows the
-new model version, its measured test accuracy, training time, traffic and storage,
-with "See it in Models". Hospital C, whose deletion was completed in section 5, is
-left out of new training ("1 hospital was left out..."), so this run needs only A and B.
+Expect: a "Train the global model" panel with the run at a glance (PathMNIST ->
+3 hospitals -> 8 rounds -> 1 global model, seed 42) and "Start federated training".
+Click it: you land on the job's progress page. It shows:
+- four steps (Prepare the data, Federated rounds, Check stored updates, Test and
+  publish), the current one pulsing, finished ones ticked;
+- the federation diagram: the global model on top, the hospitals below. While a
+  hospital trains, dots flow down its link; when its update is recorded, a green dot
+  flows up and the hospital shows its local accuracy; after each round the server
+  shows the new validation accuracy;
+- tiles: validation accuracy (with the change since the last round), rounds as a
+  ring, time (with "about N left" once a round finished), hospitals and images;
+- "Accuracy as it learns": a validation-accuracy line and each hospital's local
+  accuracy in the latest round;
+- "What the model learns from": the PathMNIST gallery with this run's class shares
+  and a bar of how the training images are split across the hospitals;
+- "Round-by-round numbers" (collapsed).
+Hospital admins see "Your hospital" and "Other hospital n", and only their own
+update and share. When it finishes, "The new global model" shows the version, test
+accuracy, training time, weights exchanged and storage, with "See it in Models".
+Hospital C, whose deletion was completed in section 5, is left out of new training
+("1 hospital was left out..."), so this run needs only A and B.
 
 **T31b One training job at a time.** While T31a runs, open Jobs again.
 Expect: instead of the start button, "Federated training is under way" with "Watch
@@ -304,7 +321,10 @@ already queued or running"); `backend/tests/test_api_training.py` covers it.
 ## 10. Audit and security
 
 **T32 Audit trail of the deletion.** As the platform admin, open Audit.
-Expect, in order, entries such as `deletion.created`, `auth.step_up_granted`,
+Expect, first, "Why it matters": four icon cards (who did what, each entry seals the
+last, edits get caught, proof for deletions) and the newest five entries drawn as
+linked blocks (a solid link means the block's stored `prev_hash` equals the previous
+block's hash). Then the entries, in order, entries such as `deletion.created`, `auth.step_up_granted`,
 `deletion.submitted`, `deletion.approved`, `deletion.running`,
 `job.event.policy.decided`, `job.event.verify.metrics`,
 `job.event.escalation.triggered`, `model.version_created`, `model.promoted`,

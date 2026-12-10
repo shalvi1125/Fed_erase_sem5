@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { Panel, QueryView, StatusPill } from "@/components/app/ui";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Alert, ArrowRight, Cube } from "@/components/ui/icons";
+import { Alert, ArrowRight, Cube, Hospital, Images, Network, Sigma } from "@/components/ui/icons";
 import { api, call, type Schemas } from "@/lib/api/client";
 import { describeError } from "@/lib/api/errors";
 
@@ -19,12 +19,36 @@ export const jobHref = (job: { id: string; type: string }): string => (job.type 
 const SELECT =
   "w-full rounded-2xl border border-line bg-ink-900/55 px-4 py-3 text-[15px] text-text outline-none focus:border-glow-300/70";
 
+const DATASET_LABEL: Record<string, string> = { pathmnist: "PathMNIST" };
+
+/** The run at a glance: data -> hospitals -> rounds -> one global model. */
 function Facts({ config }: { config: Schemas["TrainingConfigOut"] }) {
+  const items = [
+    { icon: <Images size={16} />, value: DATASET_LABEL[config.dataset] ?? config.dataset, label: "public dataset" },
+    { icon: <Hospital size={16} />, value: `${config.hospitals}`, label: "hospitals" },
+    { icon: <Network size={16} />, value: `${config.rounds}`, label: "rounds" },
+    { icon: <Sigma size={16} />, value: "1", label: "global model" },
+  ];
   return (
-    <p className="text-[12.5px] text-text-dim">
-      {config.hospitals} simulated hospitals · {config.rounds} rounds · {config.dataset} · seed {config.seed} ·{" "}
-      <span className="font-mono">{config.config}</span>
-    </p>
+    <ol className="flex flex-wrap items-center gap-x-1 gap-y-2" aria-label="Run at a glance">
+      {items.map((item, i) => (
+        <li key={item.label} className="flex items-center gap-1">
+          <span className="flex items-center gap-2 rounded-xl border border-line bg-ink-900/45 px-3 py-2">
+            <span aria-hidden className="text-glow-300">
+              {item.icon}
+            </span>
+            <span className="text-[15px] leading-none">{item.value}</span>
+            <span className="text-[11.5px] text-text-dim">{item.label}</span>
+          </span>
+          {i < items.length - 1 ? (
+            <ArrowRight size={14} className="text-text-dim" aria-hidden />
+          ) : null}
+        </li>
+      ))}
+      <li className="ml-2 text-[11.5px] text-text-dim" title={config.config}>
+        seed {config.seed}
+      </li>
+    </ol>
   );
 }
 
@@ -54,7 +78,7 @@ export function StartTraining({ title = "Train the global model" }: { title?: st
   return (
     <Panel
       title={title}
-      description="Runs FedAvg across the simulated hospitals on the platform's job runner: each round, every hospital trains on its own partition and sends only a weight update. The final model becomes the active version, and each hospital's per-round update is recorded so it can be unlearned later."
+      description="Hospitals train on their own images and share only weights. Every update is kept so it can be unlearned later."
     >
       <QueryView
         query={configs}
@@ -107,13 +131,12 @@ export function StartTraining({ title = "Train the global model" }: { title?: st
               ) : (
                 <p className="text-[14px] text-text">{config.name}</p>
               )}
-              {config.description ? <p className="text-[13px] leading-relaxed text-text-muted">{config.description}</p> : null}
               <Facts config={config} />
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Button type="submit" disabled={start.isPending || jobs.isPending}>
                   <Cube size={15} /> {start.isPending ? "Starting…" : "Start federated training"}
                 </Button>
-                <span className="text-[12px] text-text-dim">It runs in the background and can take several minutes on a CPU.</span>
+                <span className="text-[12px] text-text-dim">Runs in the background; you can watch every round live.</span>
               </div>
               {start.error ? (
                 <p role="alert" className="flex items-center gap-2 text-[13px] text-danger">

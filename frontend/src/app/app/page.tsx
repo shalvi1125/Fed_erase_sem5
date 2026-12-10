@@ -9,17 +9,17 @@ const INTRO: Record<string, { before: string; accent: string; description: strin
   platform_admin: {
     before: "Run the",
     accent: "federation",
-    description: "Hospitals, invitations, access requests, approvals and jobs, plus how each unlearning compared with retraining. All read from the platform database.",
+    description: "Train, approve, unlearn and compare. Everything here is live platform data.",
   },
   hospital_admin: {
     before: "Your hospital's",
     accent: "footprint",
-    description: "Your model versions, what your hospital contributed to training, your deletion requests and your audit trail.",
+    description: "What your hospital contributed, and your requests to remove it.",
   },
   auditor: {
     before: "Check the",
     accent: "record",
-    description: "A read-only view of the hash-chained audit log, with server-side verification of the whole chain.",
+    description: "The tamper-evident record of who did what, verified on the server.",
   },
 };
 

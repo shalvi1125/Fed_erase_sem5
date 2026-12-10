@@ -208,8 +208,11 @@ npm run gen:api              # after `export-openapi` changes the contract
 - **Getting around:** every overview starts with "What to do next": the train,
   request, approve, unlearn and check steps for that role, each with its state read
   from live data and a button to the right page. Platform admins start training from
-  Jobs or Models and follow it round by round on `/app/jobs/<id>`; access requests
-  have an Invite button that fills in the invite form.
+  Jobs or Models and watch it on `/app/jobs/<id>`: four steps, a federation diagram
+  (weights flowing to the hospitals, updates flowing back, each only once its event
+  is recorded), validation and per-hospital accuracy, and the dataset itself (example
+  images per class from MedMNIST's public test split, class shares, each hospital's
+  slice). Access requests have an Invite button that fills in the invite form.
 - **Cookies across origins:** the refresh cookie is `SameSite=Strict`, so the app and
   the API must be same-site (localhost:3000 + localhost:8000 works). In production,
   serve both under one domain (reverse proxy) and set `FEDERASE_FRONTEND_ORIGIN`.
@@ -240,12 +243,15 @@ ladder, and the result (original vs unlearned vs retrained, report, audit entrie
   A state fingerprint makes "replay = live" checkable.
 - **Accessible fallback:** reduced motion, no WebGL or a scene error switch to a 2D
   grid; the ordered stepper is always there, and each chart has a values table.
-- **Dashboards (`/app`)** depend on the role: hospital admins see model versions,
-  their contribution history, their deletion requests (step-up, Theater links) and
-  their audit trail; platform admins see the approval inbox, the original vs
-  unlearned vs retrained comparison (accuracy, forgetting, distance, time,
-  communication, storage), jobs, hospitals and invitations, access requests and
-  audit-chain verification; auditors see the read-only log and verification.
+- **Dashboards (`/app`)** depend on the role and favour pictures over text (the
+  numbers stay one click away under "Show the numbers"): hospital admins see model
+  version cards, their contribution rounds as squares (stored or erased), their
+  deletion requests and their audit trail; platform admins see the active model, the
+  approval inbox, the original vs unlearned vs retrained comparison as three column
+  graphs (accuracy, forgetting with the retrained goal, storage; distance, time and
+  communication in the numbers table), hospitals and invitations, and access requests; auditors see why the
+  audit log matters, verification and the latest entries. The Audit page draws the
+  newest entries as linked blocks of the hash chain.
 - **End-to-end check:** `npm run e2e` (Playwright, installed Edge) runs a real deletion
   against a running stack; see [frontend/e2e/README.md](frontend/e2e/README.md).
 - **Acceptance run (2026-12-10, CPU, fresh database):** Hospital C's deletion ran as

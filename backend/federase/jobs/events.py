@@ -33,9 +33,12 @@ JOB_EVENT_TYPES: Final[frozenset[str]] = frozenset(
         "job.started",
         "job.succeeded",
         "job.failed",
+        "fl.dataset",
+        "fl.client_ready",
         "fl.round_started",
         "fl.client_update",
         "fl.round_aggregated",
+        "fl.reconstruction_checked",
         *ML_EVENT_TYPES,
     }
 )

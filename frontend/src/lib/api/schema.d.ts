@@ -488,6 +488,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview
+         * @description Facts, class sizes and example images of a downloaded MedMNIST dataset.
+         *
+         *     Any signed-in user may read it: the images are from the public official test
+         *     split, which no simulated hospital holds. 404 if the dataset is unknown or has not
+         *     been downloaded yet (it is downloaded by the first training run).
+         */
+        get: operations["preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}/theater": {
         parameters: {
             query?: never;
@@ -826,6 +850,52 @@ export interface components {
             deleted_at: string | null;
             /** Deletion Request Id */
             deletion_request_id: string | null;
+        };
+        /**
+         * DatasetClassOut
+         * @description One label of the dataset: training-split size and example images (PNG data URLs).
+         */
+        DatasetClassOut: {
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Train Count */
+            train_count: number;
+            /** Examples */
+            examples: string[];
+        };
+        /**
+         * DatasetPreviewOut
+         * @description What the training data looks like. Examples come from the public official test split.
+         */
+        DatasetPreviewOut: {
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** License */
+            license: string;
+            /** Task */
+            task: string;
+            /** Channels */
+            channels: number;
+            /** Image Size */
+            image_size: number;
+            /** Split Sizes */
+            split_sizes: {
+                [key: string]: number;
+            };
+            /** Classes */
+            classes: components["schemas"]["DatasetClassOut"][];
+            /**
+             * Examples From
+             * @default official test split
+             * @constant
+             */
+            examples_from: "official test split";
         };
         /**
          * DeletionCreate
@@ -2145,6 +2215,37 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetPreviewOut"];
                 };
             };
             /** @description Validation Error */

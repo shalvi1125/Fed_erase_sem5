@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
+import { AuditWhy, ChainStrip, actionIcon } from "@/components/app/audit-chain";
 import { VerifyChain } from "@/components/app/audit-verify";
 import { PageHeader, Panel, QueryView, Table, formatDate, shortHash, shortId } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
@@ -43,12 +44,23 @@ function AuditEntries() {
         before="Append-only and"
         accent="hash-chained"
         after="."
-        description="Each entry stores the SHA-256 of its payload and of the previous entry, so any edit or deletion breaks the chain. The database also blocks updates and deletes."
-        actions={canVerifyAudit(role) ? <VerifyChain /> : null}
+        description="A permanent record of every important action. Nobody can quietly change it."
       />
+      <div className="mb-5">
+        <Panel
+          title="Why it matters"
+          description="Each block below is a real entry; its hash covers the block before it."
+          actions={canVerifyAudit(role) ? <VerifyChain /> : null}
+        >
+          <div className="space-y-5">
+            <AuditWhy />
+            {rows && rows.length > 0 ? <ChainStrip entries={rows} /> : null}
+          </div>
+        </Panel>
+      </div>
       <Panel
         title="Entries"
-        description={`Newest first. Visible to you as ${roleLabel(role)}${role === "hospital_admin" ? " (your hospital only)" : ""}.`}
+        description={`Newest first · ${roleLabel(role)}${role === "hospital_admin" ? " · your hospital only" : ""}`}
         actions={
           targets.length ? (
             <span className="flex items-center gap-2 text-[12.5px] text-text-muted">
@@ -74,7 +86,14 @@ function AuditEntries() {
                   <tr key={entry.id}>
                     <td className="text-text-dim">{entry.id}</td>
                     <td className="whitespace-nowrap text-text-muted">{formatDate(entry.ts)}</td>
-                    <td className="font-mono text-[12px]">{entry.action}</td>
+                    <td className="font-mono text-[12px]">
+                      <span className="flex items-center gap-2">
+                        <span aria-hidden className="text-glow-300">
+                          {actionIcon(entry.action, 13)}
+                        </span>
+                        {entry.action}
+                      </span>
+                    </td>
                     <td className="text-text-muted">{entry.actor_role ? roleLabel(entry.actor_role) : "system"}</td>
                     <td className="text-text-muted">
                       {entry.target_type ? `${entry.target_type} ${shortId(entry.target_id)}` : "—"}

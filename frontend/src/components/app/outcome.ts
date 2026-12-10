@@ -129,3 +129,60 @@ export function describeCost(value: CostView | null): string {
   if (value.bytesCommunicated !== null) parts.push(`${(value.bytesCommunicated / 1e6).toFixed(1)} MB`);
   return parts.length > 0 ? parts.join(" · ") : "—";
 }
+
+export type ModelKind = "original" | "unlearned" | "retrained";
+
+/** One model in the original / unlearned / retrained comparison. */
+export interface ComparedModel {
+  kind: ModelKind;
+  label: string;
+  testAccuracy: Num;
+  /** Accuracy on the withdrawing hospital's data. */
+  targetAccuracy: Num;
+  /** ||model - reference|| / ||original - reference||: 1 and 0 by definition at the ends. */
+  distanceRatio: Num;
+  cost: CostView | null;
+}
+
+/**
+ * The three models of one finished deletion, in a fixed order: the original (with
+ * the training job's cost), the promoted unlearned version (with the cost of every
+ * attempt of the ladder) and the retrained reference. Nothing promoted: the
+ * unlearned model's measurements stay null.
+ */
+export function compareModels(outcome: OutcomeView, trainingCost: CostView | null): ComparedModel[] {
+  const promoted = outcome.attempts.find((a) => a.passed && a.version === outcome.promotedVersion) ?? null;
+  return [
+    {
+      kind: "original",
+      label: "Original v0",
+      testAccuracy: outcome.original?.testAccuracy ?? null,
+      targetAccuracy: outcome.original?.targetAccuracy ?? null,
+      distanceRatio: 1,
+      cost: trainingCost,
+    },
+    {
+      kind: "unlearned",
+      label: promoted?.version != null ? `Unlearned v${promoted.version}` : "Unlearned",
+      testAccuracy: promoted?.testAccuracy ?? null,
+      targetAccuracy: promoted?.targetAccuracy ?? null,
+      distanceRatio: promoted?.distanceRatio ?? null,
+      cost: outcome.totalCost,
+    },
+    {
+      kind: "retrained",
+      label: "Retrained",
+      testAccuracy: outcome.reference?.testAccuracy ?? null,
+      targetAccuracy: outcome.reference?.targetAccuracy ?? null,
+      distanceRatio: 0,
+      cost: outcome.referenceCost,
+    },
+  ];
+}
+
+/** Seconds as "42.1 s" or "2m 5s". */
+export function formatSeconds(value: Num | undefined): string {
+  if (value === null || value === undefined) return "—";
+  if (value < 60) return `${value.toFixed(1)} s`;
+  return `${Math.floor(value / 60)}m ${Math.round(value % 60)}s`;
+}

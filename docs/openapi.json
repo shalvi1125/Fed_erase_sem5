@@ -930,6 +930,49 @@
         }
       }
     },
+    "/datasets/{dataset}/preview": {
+      "get": {
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Preview",
+        "description": "Facts, class sizes and example images of a downloaded MedMNIST dataset.\n\nAny signed-in user may read it: the images are from the public official test\nsplit, which no simulated hospital holds. 404 if the dataset is unknown or has not\nbeen downloaded yet (it is downloaded by the first training run).",
+        "operationId": "preview",
+        "parameters": [
+          {
+            "name": "dataset",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Dataset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetPreviewOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs/{job_id}/theater": {
       "get": {
         "tags": [
@@ -1768,6 +1811,104 @@
         ],
         "title": "ContributionOut",
         "description": "Metadata of one stored weighted update (no tensors)."
+      },
+      "DatasetClassOut": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "train_count": {
+            "type": "integer",
+            "title": "Train Count"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "name",
+          "train_count",
+          "examples"
+        ],
+        "title": "DatasetClassOut",
+        "description": "One label of the dataset: training-split size and example images (PNG data URLs)."
+      },
+      "DatasetPreviewOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "license": {
+            "type": "string",
+            "title": "License"
+          },
+          "task": {
+            "type": "string",
+            "title": "Task"
+          },
+          "channels": {
+            "type": "integer",
+            "title": "Channels"
+          },
+          "image_size": {
+            "type": "integer",
+            "title": "Image Size"
+          },
+          "split_sizes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Split Sizes"
+          },
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetClassOut"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "examples_from": {
+            "type": "string",
+            "const": "official test split",
+            "title": "Examples From",
+            "default": "official test split"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "description",
+          "license",
+          "task",
+          "channels",
+          "image_size",
+          "split_sizes",
+          "classes"
+        ],
+        "title": "DatasetPreviewOut",
+        "description": "What the training data looks like. Examples come from the public official test split."
       },
       "DeletionCreate": {
         "properties": {
@@ -3328,6 +3469,10 @@
     {
       "name": "models",
       "description": "Versions of the global model."
+    },
+    {
+      "name": "datasets",
+      "description": "Public dataset metadata and test-split examples."
     },
     {
       "name": "jobs",

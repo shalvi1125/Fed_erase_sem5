@@ -69,6 +69,8 @@ PROBES = [
     _p("GET", "/models/versions", 200),
     _p("GET", "/models/active", 200),
     _p("GET", "/jobs/training/configs", 403),
+    # Public MedMNIST facts and test-split examples (404 until the dataset is downloaded).
+    _p("GET", "/datasets/{dataset}/preview", 200, 404),
     _p("POST", "/jobs/training", 403, body={"config": "pathmnist_unlearning_demo.yaml"}),
     _p("GET", "/jobs", 200),
     _p("GET", "/jobs/{job_id}", 404),
@@ -102,6 +104,7 @@ def _url(path: str, platform: Platform) -> str:
         hospital_id=platform.hospitals["hospital_c"],
         job_id=platform.c_unlearn_job,
         request_id=platform.c_request,
+        dataset="pathmnist",
     )
 
 

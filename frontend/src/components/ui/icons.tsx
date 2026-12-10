@@ -138,6 +138,67 @@ export const Cog = (p: IconProps) => (
     <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
   </svg>
 );
+export const Gauge = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4.5 17a8.5 8.5 0 1 1 15 0" />
+    <path d="m12 13.5 4-4.5" />
+    <circle cx="12" cy="14" r="1.3" />
+  </svg>
+);
+export const Target = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="8.5" />
+    <circle cx="12" cy="12" r="4.5" />
+    <circle cx="12" cy="12" r="0.9" />
+  </svg>
+);
+export const Ruler = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3.5 15.5 15.5 3.5l5 5-12 12z" />
+    <path d="m7.5 11.5 2 2M10.5 8.5l2 2M13.5 5.5l2 2" />
+  </svg>
+);
+export const Clock = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </svg>
+);
+export const Swap = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4" />
+  </svg>
+);
+export const Database = (p: IconProps) => (
+  <svg {...base(p)}>
+    <ellipse cx="12" cy="6" rx="7" ry="2.8" />
+    <path d="M5 6v12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8" />
+  </svg>
+);
+export const Images = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3.5" y="5" width="13" height="13" rx="2" />
+    <path d="M7.5 3h11a2 2 0 0 1 2 2v11M3.5 14l3.5-3.5 3 3 2-2 4.5 4.5" />
+    <circle cx="8" cy="9" r="1.2" />
+  </svg>
+);
+export const ChainLink = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+    <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+  </svg>
+);
+export const Eye = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+export const Sigma = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M17.5 5H6.5l6 7-6 7h11" />
+  </svg>
+);
 /** GitHub's mark: only ever rendered next to a real, configured repository URL. */
 export const GitHub = ({ size = 16, ...props }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>

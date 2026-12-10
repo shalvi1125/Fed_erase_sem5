@@ -145,7 +145,13 @@ stack and the `E2E_*` accounts, see `frontend/e2e/README.md`).
   chrome (nav, meter, rail, hint) `components/chrome/`; auth screens + step-up modal
   `components/auth/`; app shell + pages `components/app/`, `app/app/`; start training
   `components/app/start-training.tsx`, training progress page `app/app/jobs/[jobId]/`
-  (events -> rounds in `lib/training.ts`); "What to do next" steps per role
+  (events -> rounds, stage and federation frame in `lib/training.ts`; animated
+  diagram + four steps in `components/training/`); dataset gallery
+  `components/app/dataset.tsx` (API: `api/routes/datasets.py`, examples from the
+  test split in `ml/datasets/preview.py`; run facts from `fl.dataset`/`fl.client_ready`,
+  emitted by `jobs/training.py::dataset_events`); small bar charts
+  `components/charts/bars.tsx`; audit explainer + hash-chain strip
+  `components/app/audit-chain.tsx`; "What to do next" steps per role
   `lib/journey.ts` + animated flowchart `components/dashboards/journey.tsx`; access-request status from
   invitations `lib/access.ts`. Style
   reference: `docs/design-reference/README.md` (frames stay local, git-ignored).
@@ -254,3 +260,13 @@ stack and the `E2E_*` accounts, see `frontend/e2e/README.md`).
   per-role "What to do next" steps on the overview, drawn as an animated flowchart
   (icon nodes, who acts, one detail card; loops off with reduced motion); clearer
   deletions page (one open request, hospital names).
+- Visual pass: fewer words, more pictures, all from real records. Training emits
+  `fl.dataset`, per-hospital `fl.client_ready` (scoped) and `fl.reconstruction_checked`;
+  `GET /datasets/{dataset}/preview` (MedMNIST metadata, class counts, example images
+  from the official test split). Training page: four-step progress, a federation
+  diagram driven by recorded events, accuracy tiles and charts, the dataset gallery
+  with each hospital's slice. Overview: comparison as three column graphs (accuracy, forgetting, storage), no Jobs/Audit
+  cards, visual hospital and access-request lists. Models: version cards with accuracy
+  bars. Jobs: icon rows. Audit: "why it matters" cards and a linked-block chain strip.
+  Hospital overview: contribution rounds as squares. Numbers stay under "Show the
+  numbers".
