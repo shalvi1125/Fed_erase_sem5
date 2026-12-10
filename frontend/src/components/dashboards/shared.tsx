@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { isActive, jobHref } from "@/components/app/start-training";
 import { Panel, QueryView, StatusPill, Table, formatDate, percent, shortHash, shortId } from "@/components/app/ui";
 import { api, call, type Schemas } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
@@ -20,7 +21,7 @@ export function MoreLink({ href, children }: { href: string; children: ReactNode
 }
 
 /** `GET /models/active` answers 404 when nothing is trained yet: that's "empty", not an error. */
-async function activeModel() {
+export async function activeModel() {
   try {
     return await call((headers) => api.GET("/models/active", { headers }));
   } catch (error) {
@@ -131,7 +132,11 @@ export function JobsPanel({ limit = 6 }: { limit?: number }) {
     refetchInterval: 15_000,
   });
   return (
-    <Panel title="Jobs" description="Newest first. Unlearning jobs open in the Theater." actions={<MoreLink href="/app/jobs">All jobs →</MoreLink>}>
+    <Panel
+      title="Jobs"
+      description="Newest first. Training jobs open their round-by-round progress; unlearning jobs open in the Theater."
+      actions={<MoreLink href="/app/jobs">All jobs →</MoreLink>}
+    >
       <QueryView query={jobs} empty={{ title: "No jobs yet", body: "Queue federated training first; approved deletion requests queue unlearning." }}>
         {(data) => (
           <Table label="Recent jobs" head={["Job", "Type", "Status", "Queued"]} compact>
@@ -140,7 +145,13 @@ export function JobsPanel({ limit = 6 }: { limit?: number }) {
                 <td className="font-mono text-[12px] text-text-muted">{shortId(job.id)}</td>
                 <td>
                   <span className="block">{JOB_LABEL[job.type] ?? job.type}</span>
-                  {job.type === "unlearn" ? <TheaterLink jobId={job.id} live={job.status === "running" || job.status === "queued"} /> : null}
+                  {job.type === "unlearn" ? (
+                    <TheaterLink jobId={job.id} live={isActive(job)} />
+                  ) : (
+                    <Link href={jobHref(job)} className="whitespace-nowrap text-glow-300 hover:text-glow-100">
+                      {isActive(job) ? "Watch progress →" : "Details →"}
+                    </Link>
+                  )}
                 </td>
                 <td>
                   <StatusPill status={job.status} />

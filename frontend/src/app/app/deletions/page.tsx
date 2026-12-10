@@ -32,6 +32,33 @@ function InlineError({ error }: { error: unknown }) {
   );
 }
 
+const OPEN = ["draft", "submitted", "approved", "running"];
+
+/** The API allows one open request per hospital, so the form gives way to that request. */
+function OpenRequestNote({ request }: { request: Deletion }) {
+  const next: Record<string, string> = {
+    draft: "Submit it below to send it for approval.",
+    submitted: "It is waiting for a platform admin to approve or reject it.",
+    approved: "Unlearning has been queued.",
+    running: "Unlearning is running now.",
+  };
+  return (
+    <Panel title="New deletion request" description="One open request per hospital at a time.">
+      <p className="text-[13px] text-text-muted">
+        Your request <span className="font-mono text-text-dim">#{shortId(request.id)}</span> is {request.status}. {next[request.status] ?? ""}
+        {request.unlearn_job_id ? (
+          <>
+            {" "}
+            <Link href={`/unlearning/${request.unlearn_job_id}`} className="text-glow-300 hover:text-glow-100">
+              Watch it in the Theater →
+            </Link>
+          </>
+        ) : null}
+      </p>
+    </Panel>
+  );
+}
+
 function CreateRequest() {
   const client = useQueryClient();
   const {
@@ -129,7 +156,7 @@ function Outcome({ result }: { result: Record<string, unknown> }) {
   );
 }
 
-function DeletionCard({ request, role }: { request: Deletion; role: string }) {
+function DeletionCard({ request, role, hospital }: { request: Deletion; role: string; hospital?: string }) {
   const client = useQueryClient();
   const [note, setNote] = useState("");
   const done = () => void client.invalidateQueries({ queryKey: ["deletions"] });
@@ -159,6 +186,7 @@ function DeletionCard({ request, role }: { request: Deletion; role: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="flex items-center gap-3">
           <StatusPill status={request.status} />
+          {hospital ? <span className="text-[14px] text-text">{hospital}</span> : null}
           <span className="font-mono text-[12px] text-text-dim">#{shortId(request.id)}</span>
         </span>
         <span className="text-[12px] text-text-dim">
@@ -214,22 +242,51 @@ export default function DeletionsPage() {
     queryFn: () => call((headers) => api.GET("/deletion-requests", { headers })),
     refetchInterval: (query) => (query.state.data?.some((r) => r.status === "approved" || r.status === "running") ? 5_000 : 30_000),
   });
+  const hospitals = useQuery({
+    queryKey: ["hospitals"],
+    queryFn: () => call((headers) => api.GET("/hospitals", { headers })),
+    enabled: role !== "" && role !== "hospital_admin",
+  });
+  const hospitalName = (id: string) => hospitals.data?.find((h) => h.id === id)?.name;
+  const open = requests.data?.find((r) => OPEN.includes(r.status));
   return (
     <>
       <PageHeader
         eyebrow="Right to be forgotten"
         before="Deletion"
         accent="requests"
-        description="A hospital admin drafts and submits; a different platform admin approves. Unlearning then runs, is verified against a retrained reference, and escalates if verification fails."
+        description={
+          role === "hospital_admin"
+            ? "Ask for your hospital's data to be removed from the global model: create a request, submit it, and a platform admin approves it. Unlearning then runs, is checked against a model retrained without your data, and escalates to a stronger method if the check fails."
+            : "Hospital admins create and submit requests; a platform admin approves or rejects them. Unlearning then runs, is checked against a model retrained without that hospital, and escalates to a stronger method if the check fails."
+        }
       />
       <div className="space-y-5">
-        {canRequestDeletion(role) ? <CreateRequest /> : null}
+        {canRequestDeletion(role) && open ? <OpenRequestNote request={open} /> : null}
+        {canRequestDeletion(role) && requests.isSuccess && !open ? <CreateRequest /> : null}
         <Panel title="Requests" description={role === "hospital_admin" ? "Your hospital's requests." : "Requests from all hospitals."}>
-          <QueryView query={requests} empty={{ title: "No deletion requests", body: "Requests appear here once a hospital admin creates one." }}>
+          <QueryView
+            query={requests}
+            empty={{
+              title: "No deletion requests",
+              body: canRequestDeletion(role) ? (
+                "Create one above. It stays a draft until you submit it."
+              ) : (
+                <>
+                  Hospital admins create deletion requests from their own accounts.{" "}
+                  {canDecideDeletion(role) ? (
+                    <Link href="/app/admin#invite" className="text-glow-300 hover:text-glow-100">
+                      Invite a hospital admin
+                    </Link>
+                  ) : null}
+                </>
+              ),
+            }}
+          >
             {(data) => (
               <ul className="space-y-3">
                 {data.map((request) => (
-                  <DeletionCard key={request.id} request={request} role={role} />
+                  <DeletionCard key={request.id} request={request} role={role} hospital={role === "hospital_admin" ? undefined : hospitalName(request.hospital_id)} />
                 ))}
               </ul>
             )}

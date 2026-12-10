@@ -147,6 +147,18 @@ class TrainingJobCreate(StrictBody):
     config: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_./-]{1,200}\.ya?ml$")]
 
 
+class TrainingConfigOut(BaseModel):
+    """A config a training job can run; ``config`` is what ``POST /jobs/training`` takes."""
+
+    config: str
+    name: str
+    description: str
+    dataset: str
+    hospitals: int
+    rounds: int
+    seed: int
+
+
 class JobOut(Row):
     """A background job and its outcome."""
 

@@ -93,6 +93,8 @@ const STATUS_TONE: Record<string, keyof typeof TONES> = {
   passed: "ok",
   accepted: "ok",
   open: "info",
+  new: "warn",
+  invited: "info",
   expired: "muted",
   completed: "ok",
   active: "ok",
@@ -151,3 +153,11 @@ export function formatNumber(value: unknown, digits = 3): string {
 
 export const percent = (value: number | null | undefined): string =>
   typeof value === "number" ? `${(value * 100).toFixed(1)}%` : "—";
+
+/** Elapsed time between two timestamps (until `now` while still running). */
+export function formatDuration(start: string | null | undefined, end: string | null | undefined, now = Date.now()): string {
+  if (!start) return "—";
+  const ms = (end ? new Date(end).getTime() : now) - new Date(start).getTime();
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 90 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}

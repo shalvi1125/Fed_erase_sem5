@@ -88,6 +88,56 @@ export const Cube = (p: IconProps) => (
     <path d="M4 7.5 12 12l8-4.5M12 12v9" />
   </svg>
 );
+/** A hub and three spokes: federated training. */
+export const Network = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="2.6" />
+    <circle cx="5" cy="5.5" r="1.8" />
+    <circle cx="19" cy="5.5" r="1.8" />
+    <circle cx="12" cy="20" r="1.8" />
+    <path d="m6.4 6.8 3.7 3.4M17.6 6.8l-3.7 3.4M12 14.6v3.6" />
+  </svg>
+);
+export const UserPlus = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="10" cy="8" r="3.5" />
+    <path d="M3.5 20c.6-3.6 3.2-5.5 6.5-5.5 1.6 0 3 .4 4.1 1.3M18 13v6M15 16h6" />
+  </svg>
+);
+export const FileMinus = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5M9 14h6" />
+  </svg>
+);
+export const Send = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4z" />
+  </svg>
+);
+export const Play = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m10 8.5 5.5 3.5-5.5 3.5z" />
+  </svg>
+);
+export const User = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="8" r="3.5" />
+    <path d="M5 20c.7-3.6 3.4-5.5 7-5.5s6.3 1.9 7 5.5" />
+  </svg>
+);
+export const Hospital = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 21V8l8-4 8 4v13M3 21h18M12 9.5v5M9.5 12h5M10 21v-3h4v3" />
+  </svg>
+);
+export const Cog = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
+  </svg>
+);
 /** GitHub's mark: only ever rendered next to a real, configured repository URL. */
 export const GitHub = ({ size = 16, ...props }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>

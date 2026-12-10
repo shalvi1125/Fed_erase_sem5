@@ -1,0 +1,129 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { Panel, QueryView, StatusPill } from "@/components/app/ui";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Alert, ArrowRight, Cube } from "@/components/ui/icons";
+import { api, call, type Schemas } from "@/lib/api/client";
+import { describeError } from "@/lib/api/errors";
+
+export const ACTIVE_STATUSES = ["queued", "running"];
+export const isActive = (job: { status: string }): boolean => ACTIVE_STATUSES.includes(job.status);
+
+/** Where to follow a job: training jobs have a progress page, unlearning jobs the Theater. */
+export const jobHref = (job: { id: string; type: string }): string => (job.type === "unlearn" ? `/unlearning/${job.id}` : `/app/jobs/${job.id}`);
+
+const SELECT =
+  "w-full rounded-2xl border border-line bg-ink-900/55 px-4 py-3 text-[15px] text-text outline-none focus:border-glow-300/70";
+
+function Facts({ config }: { config: Schemas["TrainingConfigOut"] }) {
+  return (
+    <p className="text-[12.5px] text-text-dim">
+      {config.hospitals} simulated hospitals · {config.rounds} rounds · {config.dataset} · seed {config.seed} ·{" "}
+      <span className="font-mono">{config.config}</span>
+    </p>
+  );
+}
+
+/**
+ * Platform admin: queue a federated training run on one of the configs the API
+ * accepts, then follow it on its progress page. Only one training job at a time.
+ */
+export function StartTraining({ title = "Train the global model" }: { title?: string }) {
+  const router = useRouter();
+  const client = useQueryClient();
+  const configs = useQuery({ queryKey: ["training-configs"], queryFn: () => call((headers) => api.GET("/jobs/training/configs", { headers })) });
+  const jobs = useQuery({
+    queryKey: ["jobs", { limit: 20 }],
+    queryFn: () => call((headers) => api.GET("/jobs", { params: { query: { limit: 20 } }, headers })),
+    refetchInterval: 10_000,
+  });
+  const [chosen, setChosen] = useState<string | null>(null);
+  const start = useMutation({
+    mutationFn: (config: string) => call((headers) => api.POST("/jobs/training", { body: { config }, headers })),
+    onSuccess: (job) => {
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+      router.push(`/app/jobs/${job.id}`);
+    },
+  });
+  const active = jobs.data?.find(isActive);
+
+  return (
+    <Panel
+      title={title}
+      description="Runs FedAvg across the simulated hospitals on the platform's job runner: each round, every hospital trains on its own partition and sends only a weight update. The final model becomes the active version, and each hospital's per-round update is recorded so it can be unlearned later."
+    >
+      <QueryView
+        query={configs}
+        rows={2}
+        empty={{
+          title: "No trainable config found",
+          body: "Training needs a kind: fedavg config with an unlearning section directly under experiments/configs.",
+        }}
+      >
+        {(data) => {
+          const config = data.find((c) => c.config === chosen) ?? data[0]!;
+          if (active) {
+            const training = active.type === "fl_training";
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-ink-900/40 p-4 text-[13px]">
+                <p className="flex items-center gap-2">
+                  <StatusPill status={active.status} />
+                  {training
+                    ? "Federated training is under way. Only one training job runs at a time."
+                    : "An unlearning job is under way. Training can start once it finishes."}
+                </p>
+                <ButtonLink href={jobHref(active)} size="sm">
+                  {training ? "Watch training progress" : "Watch the unlearning"} <ArrowRight size={14} />
+                </ButtonLink>
+              </div>
+            );
+          }
+          return (
+            <form
+              noValidate
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                start.mutate(config.config);
+              }}
+            >
+              {data.length > 1 ? (
+                <div>
+                  <label htmlFor="training-config" className="mb-1.5 block text-[13px] text-text-muted">
+                    Experiment config
+                  </label>
+                  <select id="training-config" className={SELECT} value={config.config} onChange={(event) => setChosen(event.target.value)}>
+                    {data.map((c) => (
+                      <option key={c.config} value={c.config}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <p className="text-[14px] text-text">{config.name}</p>
+              )}
+              {config.description ? <p className="text-[13px] leading-relaxed text-text-muted">{config.description}</p> : null}
+              <Facts config={config} />
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Button type="submit" disabled={start.isPending || jobs.isPending}>
+                  <Cube size={15} /> {start.isPending ? "Starting…" : "Start federated training"}
+                </Button>
+                <span className="text-[12px] text-text-dim">It runs in the background and can take several minutes on a CPU.</span>
+              </div>
+              {start.error ? (
+                <p role="alert" className="flex items-center gap-2 text-[13px] text-danger">
+                  <Alert size={14} /> {describeError(start.error)}
+                </p>
+              ) : null}
+            </form>
+          );
+        }}
+      </QueryView>
+    </Panel>
+  );
+}

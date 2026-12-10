@@ -10,9 +10,22 @@ import { TextField } from "@/components/ui/field";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { api, call } from "@/lib/api/client";
 import { setLoginHint } from "@/lib/auth/pending";
+import { logout, mightHaveSession, refreshSession } from "@/lib/auth/session";
+import { useSession } from "@/lib/hooks";
+import { roleLabel } from "@/lib/roles";
 
 import { FormError, type FormFailure, failureFrom, useLimited } from "./rate-limit";
 import { type AcceptInviteValues, acceptInviteSchema } from "./schemas";
+
+/** Shown when the invitation is opened in a browser that is signed in to another account. */
+export function SignedInHere({ email, role }: { email: string; role: string }) {
+  return (
+    <p role="note" className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-[13px] leading-relaxed text-warning">
+      This browser is signed in as <span className="font-medium text-text">{email}</span> ({roleLabel(role)}). Accepting this invitation signs that
+      account out here, so the new account can sign in. To keep both signed in, open the invitation in a private window or another browser.
+    </p>
+  );
+}
 
 /** Read `#token=...` once and scrub it from the address bar and history entry. */
 export function readInviteToken(hash: string): string | null {
@@ -34,6 +47,7 @@ const noSubscription = () => () => undefined;
 
 export function AcceptInvite() {
   const router = useRouter();
+  const session = useSession();
   const token = useSyncExternalStore<string | null | undefined>(noSubscription, currentToken, () => undefined);
   const [failure, setFailure] = useState<FormFailure>(null);
   const limited = useLimited(failure);
@@ -48,6 +62,11 @@ export function AcceptInvite() {
     // The token travels in the fragment, so it never reaches a server log; drop it now.
     if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
   }, []);
+
+  // Find out whether this browser is already signed in (often the admin who made the link).
+  useEffect(() => {
+    if (session.status === "unknown" && mightHaveSession()) void refreshSession();
+  }, [session.status]);
 
   if (token === undefined) return <LoadingState rows={2} />;
   if (token === null) {
@@ -66,6 +85,9 @@ export function AcceptInvite() {
         { refreshOn401: false },
       );
       captured = null;
+      // The new account signs in next. A session already open in this browser would
+      // otherwise carry on as that account (the login page forwards signed-in users).
+      if (mightHaveSession()) await logout();
       setLoginHint(user.email);
       router.replace("/login?invited=1");
     } catch (error) {
@@ -73,8 +95,10 @@ export function AcceptInvite() {
     }
   };
 
+  const signedIn = session.status === "authenticated" ? session.user : null;
   return (
     <form noValidate onSubmit={(event) => void handleSubmit(send)(event)} className="space-y-4">
+      {signedIn ? <SignedInHere email={signedIn.email} role={signedIn.role} /> : null}
       <TextField
         label="New password"
         type="password"

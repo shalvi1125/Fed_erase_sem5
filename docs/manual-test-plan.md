@@ -21,7 +21,8 @@ not change. Times (seconds, timestamps) always differ.
 - **One browser per account.** Sessions are per browser, so signing in as someone else
   in the same browser replaces the session. For example: platform admin in a normal
   Edge window, Hospital C in an Edge InPrivate window, Hospital A in another browser
-  or browser profile.
+  or browser profile. If you open an invitation where someone is already signed in,
+  the page says so, and accepting it signs that account out (T11c).
 - **Codes are single-use.** Each 6-digit code works once. If a code you just used is
   rejected, for example at a step-up right after signing in, wait for the next one.
 - **Rate limits.** Sign-in allows 10 attempts per 5 minutes from this computer and per
@@ -89,6 +90,39 @@ Expect: the hospital dashboard for Hospital A.
 **T11 Sign out.** In any browser, open the user menu and sign out, then open
 http://localhost:3000/app.
 Expect: you are sent to sign-in. Sign in again before continuing.
+
+**T11a The next step is always shown.** Sign in as the platform admin and open the
+overview, then do the same as Hospital A.
+Expect: a "What to do next" panel at the top, drawn as a flowchart of six icon nodes
+(train, invite, request, approve, unlearn, new model), each labelled with who does it
+(You, Hospital admin, Automatic). Finished steps carry a green check and the line
+behind them fills in; the step to do now pulses, is tagged "Now", and a light runs
+along the line into it. The card under the flowchart shows only that step's
+sentence and a button to the right page; click another node to read about it, and
+"Back to the next step" returns. A "n of 6 done" bar sits top right. With Windows
+animation effects off (T03) nothing loops. With the model already trained and both invitations
+accepted, the platform admin's next step is "A hospital requests deletion" (Waiting:
+done by a hospital admin in their own account) and Hospital A's is "Create a
+deletion request". The panel's last line explains that each account needs its own
+browser or private window.
+
+**T11b Invite someone from an access request.** As the platform admin open Admin.
+Expect: "Access requests" lists your request from T04 with "New · Not invited yet"
+and an **Invite** button. Click it: the page scrolls to "Invite someone" with the
+email filled in, role Hospital admin and the Hospital field focused. Choose
+Hospital B and click "Create invite link". The green box says FedErase does not send
+emails, shows the link once, and offers "Copy link" and "Open in my email app" (a
+pre-filled message in your own mail app). The request now shows "Invited". The
+overview's inbox shows the same status, with "Invite →" on requests not yet invited.
+
+**T11c An invitation opened where the admin is signed in.** Copy the T11b link and
+open it in the platform admin's own browser.
+Expect: a yellow note "This browser is signed in as ... (Platform admin). Accepting
+this invitation signs that account out here...". Choose a password and accept: you
+land on Sign in with the new email filled in and "Your account is ready", not on the
+admin's dashboard. Sign in, set up MFA, and you see "Signed in for Hospital B".
+Sign out, then sign in as the platform admin again (the admin's overview now shows
+"Account created" for that access request).
 
 ## 3. The trained model (already trained for you)
 
@@ -240,12 +274,32 @@ are still "Stored".
 ## 9. Auditor
 
 **T31 Invite an auditor.** As the platform admin: Admin, "Invite someone", Email
-`auditor@example.org`, Role auditor, "Create invite". Copy the link (it is shown
+`auditor@example.org`, Role auditor, "Create invite link". Copy the link (it is shown
 once) and accept it in a browser that is not signed in.
 Expect: after accepting and signing in (auditors sign in with a password; MFA is
 required only for the two admin roles), the auditor overview shows the read-only
 audit log and "Verify hash chain". There is no Admin page and no approve or create
 buttons anywhere.
+
+## 9b. Training from the dashboard
+
+**T31a Start training.** As the platform admin open Jobs (or click "Start training"
+in the overview's next-step panel on a fresh database).
+Expect: a "Train the global model" panel showing the demo config
+(pathmnist-unlearning-demo: 3 simulated hospitals, 8 rounds, pathmnist, seed 42) and
+"Start federated training". Click it: you land on the job's progress page. It shows
+Queued, then "Starting: loading the dataset...", then "Round r of 8", with a progress
+bar, a validation-accuracy chart and one row per round (who took part, accuracy,
+the hospital updates you may see). Hospital admins see the same page with
+participant counts instead of names. When it finishes, the result panel shows the
+new model version, its measured test accuracy, training time, traffic and storage,
+with "See it in Models". Hospital C, whose deletion was completed in section 5, is
+left out of new training ("1 hospital was left out..."), so this run needs only A and B.
+
+**T31b One training job at a time.** While T31a runs, open Jobs again.
+Expect: instead of the start button, "Federated training is under way" with "Watch
+training progress". The API refuses a second start with 409 ("a training job is
+already queued or running"); `backend/tests/test_api_training.py` covers it.
 
 ## 10. Audit and security
 
@@ -276,12 +330,12 @@ is blocked for up to 5 minutes.
 **T36 Backend.** From `backend/`: `ruff format --check .`, `ruff check .`, `mypy`,
 then `pytest` with Postgres and Redis running (`FEDERASE_REQUIRE_SERVICES=1` makes a
 missing service a failure instead of a skip).
-Expect: 114 files already formatted; "All checks passed!"; "Success: no issues found
-in 114 source files"; **288 passed**.
+Expect: 115 files already formatted; "All checks passed!"; "Success: no issues found
+in 115 source files"; **292 passed**.
 
 **T37 Frontend.** From `frontend/`: `npm run check`, then `npm run build`.
-Expect: "API types match docs/openapi.json", no type or lint errors, **65 passed**
-(10 test files), and a successful build.
+Expect: "API types match docs/openapi.json", no type or lint errors, **81 passed**
+(12 test files), and a successful build.
 
 **T38 End-to-end (optional, needs a disposable database).** From `frontend/`,
 `npm run e2e` with the `E2E_*` variables (see `frontend/e2e/README.md`). It runs a

@@ -6,6 +6,7 @@ import { VerifyChain } from "@/components/app/audit-verify";
 import { formatBytes } from "@/components/app/outcome";
 import { Panel, QueryView, StatusPill, Table, formatDate, formatNumber, shortId } from "@/components/app/ui";
 import { ComparisonPanel } from "@/components/dashboards/comparison";
+import { HospitalJourney, PlatformJourney } from "@/components/dashboards/journey";
 import {
   ActiveModelPanel,
   DeletionsTable,
@@ -14,6 +15,7 @@ import {
   RecentAuditPanel,
   VersionsPanel,
 } from "@/components/dashboards/shared";
+import { accessStatus } from "@/lib/access";
 import { api, call } from "@/lib/api/client";
 import type { User } from "@/lib/auth/session";
 
@@ -100,6 +102,7 @@ export function HospitalDashboard({ user }: { user: User }) {
         Signed in for <span className="text-text">{hospital.data?.name ?? "your hospital"}</span>. You see only your hospital&rsquo;s records; other
         hospitals appear only as pseudonymous shares.
       </p>
+      <HospitalJourney />
       <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
         <ActiveModelPanel />
         <MyDeletionsPanel />
@@ -161,24 +164,40 @@ function HospitalsAndInvites() {
   );
 }
 
+const ACCESS_LABEL = { new: "Not invited", invited: "Invited", accepted: "Account created", expired: "Invitation expired" };
+
 function AccessRequests() {
   const requests = useQuery({ queryKey: ["admin", "access-requests"], queryFn: () => call((headers) => api.GET("/admin/access-requests", { headers })) });
+  const invitations = useQuery({ queryKey: ["admin", "invitations"], queryFn: () => call((headers) => api.GET("/admin/invitations", { headers })) });
   return (
-    <Panel title="Access-request inbox" description="From the landing page form, newest first. Reply by email; invite if appropriate." actions={<MoreLink href="/app/admin">All →</MoreLink>}>
+    <Panel
+      title="Access-request inbox"
+      description="From the landing page form, newest first. Invite turns a request into a one-time invitation link."
+      actions={<MoreLink href="/app/admin">All →</MoreLink>}
+    >
       <QueryView query={requests} empty={{ title: "No access requests", body: "Requests submitted on the landing page appear here." }}>
         {(data) => (
           <ul className="divide-y divide-line/60 text-[13px]">
-            {data.slice(0, 5).map((r) => (
-              <li key={r.id} className="py-2.5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span>
-                    {r.name} <span className="text-text-dim">· {r.organization}</span>
-                  </span>
-                  <span className="text-[12px] text-text-dim">{formatDate(r.created_at)}</span>
-                </div>
-                <p className="mt-0.5 line-clamp-2 text-[12.5px] text-text-muted">{r.message}</p>
-              </li>
-            ))}
+            {data.slice(0, 5).map((r) => {
+              const { status } = accessStatus(r.email, invitations.data ?? [], invitations.dataUpdatedAt);
+              return (
+                <li key={r.id} className="py-2.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span>
+                      {r.name} <span className="text-text-dim">· {r.organization}</span>
+                    </span>
+                    <span className="text-[12px] text-text-dim">{formatDate(r.created_at)}</span>
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-[12.5px] text-text-muted">{r.message}</p>
+                  <p className="mt-1 flex items-center gap-3 text-[12px]">
+                    <span className="text-text-dim">{invitations.isPending ? "…" : ACCESS_LABEL[status]}</span>
+                    {!invitations.isPending && (status === "new" || status === "expired") ? (
+                      <MoreLink href={`/app/admin?request=${r.id}`}>Invite →</MoreLink>
+                    ) : null}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
         )}
       </QueryView>
@@ -192,6 +211,7 @@ export function PlatformDashboard() {
   const names = new Map((hospitals.data ?? []).map((h) => [h.id, h.name]));
   return (
     <div className="space-y-5">
+      <PlatformJourney />
       <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
         <ActiveModelPanel />
         <ApprovalInbox names={names} />

@@ -83,10 +83,15 @@ def enqueue_training(
 
     Raises:
         ValueError: Unknown or unsuitable config.
-        SchedulingError: An unlearn job is queued or running.
+        SchedulingError: An unlearn job, or another training job, is queued or running.
     """
-    load_training_config(settings, config_name)
+    _, config = load_training_config(settings, config_name)
     lock_scheduling(session)
     if busy(session, "unlearn"):
         raise SchedulingError("a deletion is being carried out; train after it finishes")
-    return enqueue(session, job_type="fl_training", params={"config": config_name}, actor=actor)
+    if busy(session, "fl_training"):
+        raise SchedulingError("a training job is already queued or running")
+    # Rounds travel with the job so progress (round r of n) can be shown to every role.
+    rounds = config.federation.rounds if config.federation is not None else None
+    params: dict[str, Any] = {"config": config_name, "rounds": rounds}
+    return enqueue(session, job_type="fl_training", params=params, actor=actor)

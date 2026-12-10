@@ -135,13 +135,19 @@ stack and the `E2E_*` accounts, see `frontend/e2e/README.md`).
   must get a probe there, or that test fails).
 - Jobs: queue/scheduling locks `jobs/queue.py`, runner thread `jobs/runner.py`,
   persistent events `jobs/events.py`, handlers `jobs/{training,unlearn}.py`, deletion
-  workflow `jobs/deletions.py`. CLI: `federase/cli.py`.
+  workflow `jobs/deletions.py`. CLI: `federase/cli.py`. Trainable configs
+  (`list_training_configs`, `GET /jobs/training/configs`): `fedavg` + unlearning
+  section, directly under `experiments/configs`; one training job queued at a time.
 - Frontend (`frontend/src/`): tokens `styles/tokens.css` (+ `lib/tokens.ts` for WebGL);
   env `lib/env.ts`; typed client + refresh/step-up retry `lib/api/`; in-memory session
   `lib/auth/`; roles/nav `lib/roles.ts`; landing `components/landing/` (scroll state
   `story.ts`, sections, R3F scenes in `scene/`, static fallbacks `static-art.tsx`);
   chrome (nav, meter, rail, hint) `components/chrome/`; auth screens + step-up modal
-  `components/auth/`; app shell + pages `components/app/`, `app/app/`. Style
+  `components/auth/`; app shell + pages `components/app/`, `app/app/`; start training
+  `components/app/start-training.tsx`, training progress page `app/app/jobs/[jobId]/`
+  (events -> rounds in `lib/training.ts`); "What to do next" steps per role
+  `lib/journey.ts` + animated flowchart `components/dashboards/journey.tsx`; access-request status from
+  invitations `lib/access.ts`. Style
   reference: `docs/design-reference/README.md` (frames stay local, git-ignored).
 - Unlearning Theater: API `api/routes/unlearning.py` (snapshot + report) and
   `api/schemas/theater.py`; live distance probe `ml/unlearning/probe.py`. Frontend:
@@ -182,7 +188,10 @@ stack and the `E2E_*` accounts, see `frontend/e2e/README.md`).
 - Frontend: no mock data anywhere (only `src/test/` fakes fetch). Every screen has
   loading, empty and error states. The access token never touches storage; the
   refresh cookie is SameSite=Strict, so app and API must be same-site. Client-only
-  pages get their tab title from a tiny server `layout.tsx`. Scene code mutates
+  pages get their tab title from a tiny server `layout.tsx`. One browser holds one
+  session: accepting an invitation signs out whoever is signed in there, and
+  `/login?invited=1` never forwards into an existing session. Every overview leads
+  with the role's next step (live data, never a guess). Scene code mutates
   three.js objects in `useFrame` (eslint `react-hooks/immutability` is off there only).
 - Landing order: scene first, then text. Hero copy and chrome wait for the cube's
   `onIntro` (`data-reveal`, CSS in `globals.css`); section text uses `useScrollScene`
@@ -237,3 +246,11 @@ stack and the `E2E_*` accounts, see `frontend/e2e/README.md`).
   one reducer over snapshot + events for live (SSE) and replay (play/pause/scrub/
   speed), lazy R3F scene + 2D/stepper fallback; role dashboards with the comparison
   table; hospital admins see their own audit trail; Playwright e2e on a real deletion.
+- Navigation pass: invite links no longer land in the admin's session (invite page
+  warns and signs out; sign-in after an invite offers "sign out / continue as"); access
+  requests get Invite (prefilled form, status from invitations, mailto + copy, "no
+  email is sent"); Start training in the UI (`GET /jobs/training/configs`, one training
+  job at a time, `rounds` in job params) with a live round-by-round progress page;
+  per-role "What to do next" steps on the overview, drawn as an animated flowchart
+  (icon nodes, who acts, one detail card; loops off with reduced motion); clearer
+  deletions page (one open request, hospital names).

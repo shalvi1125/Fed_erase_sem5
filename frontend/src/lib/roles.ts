@@ -41,6 +41,9 @@ export const ROLE_LABEL: Record<AppRole, string> = {
 
 export const roleLabel = (role: string): string => (isRole(role) ? ROLE_LABEL[role] : role);
 
+/** Only platform admins start federated training (the API enforces it too). */
+export const canStartTraining = (role: string): boolean => role === "platform_admin";
+
 /** Who may act on deletion requests (the backend also enforces the four-eyes rule). */
 export const canRequestDeletion = (role: string): boolean => role === "hospital_admin";
 export const canDecideDeletion = (role: string): boolean => role === "platform_admin";

@@ -33,7 +33,7 @@ from federase.ml.training.evaluator import evaluate
 from federase.ml.unlearning.baselines import communication_bytes, model_bytes
 from federase.ml.unlearning.runner import train_original
 
-__all__ = ["load_training_config", "promote", "run_training_job"]
+__all__ = ["list_training_configs", "load_training_config", "promote", "run_training_job"]
 
 MAX_RECONSTRUCTION_ERROR = 1e-3
 
@@ -52,6 +52,25 @@ def load_training_config(settings: CoreSettings, name: str) -> tuple[Path, Exper
     if config.kind != "fedavg" or config.unlearning is None or config.federation is None:
         raise ValueError("training jobs need a kind 'fedavg' config with an unlearning section")
     return path, config
+
+
+def list_training_configs(settings: CoreSettings) -> list[tuple[str, ExperimentConfig]]:
+    """Every config file directly under experiments/configs that a training job accepts.
+
+    Returns:
+        ``(file name, config)`` pairs sorted by file name; the file name is what
+        :func:`load_training_config` (and ``POST /jobs/training``) takes.
+    """
+    found: list[tuple[str, ExperimentConfig]] = []
+    for path in sorted((settings.experiments_dir / "configs").glob("*")):
+        if path.suffix not in (".yaml", ".yml") or not path.is_file():
+            continue
+        try:
+            _, config = load_training_config(settings, path.name)
+        except ValueError:  # ConfigError included: not a training config
+            continue
+        found.append((path.name, config))
+    return found
 
 
 class _Progress:

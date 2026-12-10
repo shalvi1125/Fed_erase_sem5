@@ -35,7 +35,11 @@ hospital.
   in the URL fragment (browsers never send it to servers), and stored only as its
   SHA-256. It is single use and expires after `FEDERASE_INVITE_HOURS`.
 - `POST /public/access-requests` stores the landing-page form (rate-limited). An
-  admin may follow up with an invitation; nothing is automatic.
+  admin may follow up with an invitation ("Invite" on the request fills in the
+  invite form); nothing is automatic, and FedErase sends no email: the admin sends
+  the one-time link themselves (copy, or a pre-filled message in their mail app).
+- A browser holds one session. Accepting an invitation signs out whoever is signed
+  in there, so the new account signs in as itself.
 - Passwords: Argon2id (argon2-cffi defaults), 12-128 characters, no email name, not
   too repetitive. Login does the same Argon2 work whether or not the account exists,
   and both failures give the same answer.
@@ -96,7 +100,10 @@ Other defaults:
 - **Restarts:** at start the worker marks jobs left `running` as failed
   ("interrupted"), together with their deletion requests. Run the runner in **one**
   process only.
-- **`fl_training`:**
+- **`fl_training`:** queued by a platform admin (`POST /jobs/training` with a config
+  from `GET /jobs/training/configs`: a `fedavg` config with an unlearning section,
+  directly under `experiments/configs`). The job's params carry the config and its
+  round count, so every role can show "round r of n". It then:
   - runs the Prompt 1-3 FedAvg code;
   - stores contribution records in `contribution_records`, with the deltas as
     hash-checked files on disk;
@@ -158,7 +165,8 @@ Other defaults:
   which leaves out every hospital with a completed deletion.
 - Training and unlearning never overlap, both checked under an advisory lock:
   - a deletion cannot be approved while a training job is queued or running;
-  - training cannot be queued while an unlearning job is.
+  - training cannot be queued while an unlearning job is, or while another training
+    job is queued or running (one training run at a time).
 
   Otherwise a training run that started before a deletion could later promote a model
   that still contains the deleted hospital's influence.

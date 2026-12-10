@@ -653,6 +653,32 @@
         }
       }
     },
+    "/jobs/training/configs": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Training Configs",
+        "description": "The configs under experiments/configs that ``POST /jobs/training`` accepts.",
+        "operationId": "training_configs",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TrainingConfigOut"
+                  },
+                  "type": "array",
+                  "title": "Response Training Configs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs/training": {
       "post": {
         "tags": [
@@ -3132,6 +3158,50 @@
         ],
         "title": "TheaterWorkflow",
         "description": "The deletion request behind the job, with step-up evidence from the audit log."
+      },
+      "TrainingConfigOut": {
+        "properties": {
+          "config": {
+            "type": "string",
+            "title": "Config"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "dataset": {
+            "type": "string",
+            "title": "Dataset"
+          },
+          "hospitals": {
+            "type": "integer",
+            "title": "Hospitals"
+          },
+          "rounds": {
+            "type": "integer",
+            "title": "Rounds"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config",
+          "name",
+          "description",
+          "dataset",
+          "hospitals",
+          "rounds",
+          "seed"
+        ],
+        "title": "TrainingConfigOut",
+        "description": "A config a training job can run; ``config`` is what ``POST /jobs/training`` takes."
       },
       "TrainingJobCreate": {
         "properties": {

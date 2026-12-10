@@ -68,6 +68,7 @@ PROBES = [
     _p("GET", "/hospitals/{hospital_id}/contributions", 404),
     _p("GET", "/models/versions", 200),
     _p("GET", "/models/active", 200),
+    _p("GET", "/jobs/training/configs", 403),
     _p("POST", "/jobs/training", 403, body={"config": "pathmnist_unlearning_demo.yaml"}),
     _p("GET", "/jobs", 200),
     _p("GET", "/jobs/{job_id}", 404),

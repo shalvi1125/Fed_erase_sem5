@@ -23,10 +23,16 @@ from sqlalchemy import Select, or_, select
 from federase.api.deps.auth import CurrentUser, PlatformAdmin, Principal, get_principal, not_found
 from federase.api.deps.db import DbDep, get_session_factory
 from federase.api.deps.state import SettingsDep
-from federase.api.schemas.platform import JobEventOut, JobOut, TrainingJobCreate
+from federase.api.schemas.platform import (
+    JobEventOut,
+    JobOut,
+    TrainingConfigOut,
+    TrainingJobCreate,
+)
 from federase.db.models import Job, JobEvent, User
 from federase.db.session import SessionFactory
 from federase.jobs.queue import SchedulingError, enqueue_training
+from federase.jobs.training import list_training_configs
 
 __all__ = ["router", "visible_jobs"]
 
@@ -56,6 +62,27 @@ def _visible_events(principal: Principal, job_id: uuid.UUID, after: int) -> Sele
 
 def _envelope(row: JobEvent) -> JobEventOut:
     return JobEventOut(id=row.seq, job_id=row.job_id, type=row.type, ts=row.ts, payload=row.payload)
+
+
+@router.get("/training/configs")
+def training_configs(admin: PlatformAdmin, settings: SettingsDep) -> list[TrainingConfigOut]:
+    """The configs under experiments/configs that ``POST /jobs/training`` accepts."""
+    out: list[TrainingConfigOut] = []
+    for name, config in list_training_configs(settings):
+        if config.federation is None:  # load_training_config already requires one
+            continue
+        out.append(
+            TrainingConfigOut(
+                config=name,
+                name=config.name,
+                description=config.description,
+                dataset=config.dataset.name,
+                hospitals=config.federation.num_clients,
+                rounds=config.federation.rounds,
+                seed=config.seed,
+            )
+        )
+    return out
 
 
 @router.post("/training", status_code=status.HTTP_201_CREATED)

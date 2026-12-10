@@ -368,6 +368,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/training/configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Training Configs
+         * @description The configs under experiments/configs that ``POST /jobs/training`` accepts.
+         */
+        get: operations["training_configs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/training": {
         parameters: {
             query?: never;
@@ -1374,6 +1394,26 @@ export interface components {
             decide_step_up_at: string | null;
         };
         /**
+         * TrainingConfigOut
+         * @description A config a training job can run; ``config`` is what ``POST /jobs/training`` takes.
+         */
+        TrainingConfigOut: {
+            /** Config */
+            config: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Dataset */
+            dataset: string;
+            /** Hospitals */
+            hospitals: number;
+            /** Rounds */
+            rounds: number;
+            /** Seed */
+            seed: number;
+        };
+        /**
          * TrainingJobCreate
          * @description A ``fedavg`` experiment config with an unlearning section, under experiments/configs.
          */
@@ -1933,6 +1973,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelVersionOut"];
+                };
+            };
+        };
+    };
+    training_configs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingConfigOut"][];
                 };
             };
         };

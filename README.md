@@ -202,7 +202,14 @@ npm run gen:api              # after `export-openapi` changes the contract
   uses the httpOnly cookie. Routes under `/app` redirect to `/login?next=...`; MFA
   verify and enrolment (QR + setup key), invite acceptance, a session-expired page and
   a reusable step-up modal (opened automatically on `403 X-Step-Up-Required`).
-  The backend issues no recovery codes, and the enrolment screen says so.
+  The backend issues no recovery codes, and the enrolment screen says so. Opening an
+  invitation in a browser where someone is signed in says so and signs them out on
+  accept, so the new account always signs in as itself.
+- **Getting around:** every overview starts with "What to do next": the train,
+  request, approve, unlearn and check steps for that role, each with its state read
+  from live data and a button to the right page. Platform admins start training from
+  Jobs or Models and follow it round by round on `/app/jobs/<id>`; access requests
+  have an Invite button that fills in the invite form.
 - **Cookies across origins:** the refresh cookie is `SameSite=Strict`, so the app and
   the API must be same-site (localhost:3000 + localhost:8000 works). In production,
   serve both under one domain (reverse proxy) and set `FEDERASE_FRONTEND_ORIGIN`.
