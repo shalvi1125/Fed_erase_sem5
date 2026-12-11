@@ -197,6 +197,18 @@ def test_rate_limits_login_per_account_and_public_form(platform_settings: Settin
     flush_test_redis(platform_settings)
 
 
+def test_session_refresh_has_its_own_browsing_limit(platform_settings: Settings) -> None:
+    """Every page load refreshes once: more page loads than login attempts are fine."""
+    flush_test_redis(platform_settings)
+    limited = platform_settings.model_copy(update={"auth_rate_limit": 3, "session_rate_limit": 6})
+    with TestClient(create_app(limited), base_url="https://testserver") as client:
+        codes = [client.post("/auth/refresh").status_code for _ in range(7)]
+        assert 429 not in codes[:6], codes  # twice the login limit, still not limited
+        assert codes[6] == 429
+        assert int(client.post("/auth/refresh").headers["retry-after"]) >= 1
+    flush_test_redis(platform_settings)
+
+
 def test_cors_allows_only_the_frontend_origin(api: TestClient, platform_settings: Settings) -> None:
     preflight = {
         "Access-Control-Request-Method": "POST",

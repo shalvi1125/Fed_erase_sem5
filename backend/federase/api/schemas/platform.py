@@ -98,6 +98,11 @@ class HospitalOut(Row):
     slug: str
     name: str
     created_at: datetime
+    rejoined_at: datetime | None = None
+    withdrawn: bool = Field(
+        default=False,
+        description="Its data was unlearned: new training runs leave it out until it rejoins.",
+    )
 
 
 class ContributionOut(Row):

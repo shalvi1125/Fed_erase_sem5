@@ -43,6 +43,7 @@ from federase.db.models import (
     ModelVersionRow,
     User,
 )
+from federase.jobs.deletions import can_retry
 from federase.ml.unlearning.report import render_report
 
 __all__ = ["router"]
@@ -219,6 +220,8 @@ def theater_snapshot(
             decided_by=_actor(db, request.decided_by),
             submit_step_up_at=None if submit_up is None else submit_up.ts,
             decide_step_up_at=None if decide_up is None else decide_up.ts,
+            latest_job_id=request.unlearn_job_id,
+            can_retry=can_retry(request) and request.unlearn_job_id == job.id,
         )
     versions = list(
         db.scalars(

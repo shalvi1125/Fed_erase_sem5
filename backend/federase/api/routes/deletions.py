@@ -10,7 +10,7 @@ from federase.api.deps.auth import CurrentUser, PlatformAdmin, Principal, StepUp
 from federase.api.deps.db import DbDep
 from federase.api.schemas.platform import DeletionCreate, DeletionDecision, DeletionOut
 from federase.db.models import DeletionRequest, User
-from federase.jobs.deletions import WorkflowError, approve, create_request, reject, submit
+from federase.jobs.deletions import WorkflowError, approve, create_request, reject, retry, submit
 
 __all__ = ["router"]
 
@@ -76,6 +76,22 @@ def approve_deletion_request(
     """Approve and start unlearning. A platform admin other than the requester, with step-up."""
     try:
         request = approve(db, _actor(db, admin), request_id, body.note)
+    except WorkflowError as exc:
+        raise _fail(db, exc) from exc
+    db.commit()
+    return DeletionOut.model_validate(request)
+
+
+@router.post("/{request_id}/retry")
+def retry_deletion_request(
+    request_id: uuid.UUID, admin: PlatformAdmin, step: StepUp, db: DbDep
+) -> DeletionOut:
+    """Run unlearning again after a run stopped with an error or was interrupted.
+
+    Same approved request, same model, a new job. A platform admin, with step-up.
+    """
+    try:
+        request = retry(db, _actor(db, admin), request_id)
     except WorkflowError as exc:
         raise _fail(db, exc) from exc
     db.commit()

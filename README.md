@@ -199,7 +199,8 @@ npm run gen:api              # after `export-openapi` changes the contract
   `GET /health`. There are no stats, logos, testimonials or social icons; the Source
   link appears only when `NEXT_PUBLIC_GITHUB_URL` is set.
 - **Auth:** the access token lives in memory only; a single-flight silent refresh
-  uses the httpOnly cookie. Routes under `/app` redirect to `/login?next=...`; MFA
+  uses the httpOnly cookie. The 5-minute MFA step token is mirrored to the tab's
+  sessionStorage, so reloading the code page (or a new deployment) keeps the step. Routes under `/app` redirect to `/login?next=...`; MFA
   verify and enrolment (QR + setup key), invite acceptance, a session-expired page and
   a reusable step-up modal (opened automatically on `403 X-Step-Up-Required`).
   The backend issues no recovery codes, and the enrolment screen says so. Opening an

@@ -9,8 +9,9 @@ import { getPendingMfa, type PendingMfa } from "@/lib/auth/pending";
 const noSubscription = () => () => undefined;
 
 /**
- * Render children only with a live MFA step for this page's kind. The MFA token is
- * held in memory, so a reload or a stale tab lands on the "start again" state.
+ * Render children only with a live MFA step for this page's kind. The step survives
+ * a reload of this tab for its few minutes; after that, or in a new tab, it asks
+ * the user to sign in again.
  */
 export function PendingGuard({ kind, children }: { kind: PendingMfa["kind"]; children: (pending: PendingMfa) => React.ReactNode }) {
   const stored = useSyncExternalStore<PendingMfa | null | undefined>(noSubscription, getPendingMfa, () => undefined);
@@ -19,10 +20,10 @@ export function PendingGuard({ kind, children }: { kind: PendingMfa["kind"]; chi
   if (pending === undefined) return <LoadingState rows={2} />;
   if (pending === null) {
     return (
-      <EmptyState title="This sign-in step has expired">
-        <p>For your security, the code step only lasts a few minutes and doesn&rsquo;t survive a page reload.</p>
+      <EmptyState title="Sign in again to get a new code step">
+        <p>The code step lasts a few minutes and stays in the tab where you signed in.</p>
         <ButtonLink href="/login" size="sm" className="mt-4">
-          Start again
+          Sign in again
         </ButtonLink>
       </EmptyState>
     );

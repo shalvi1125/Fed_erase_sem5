@@ -100,6 +100,33 @@ def test_retrain_and_rollback_never_touch_target_data(tmp_path: Path) -> None:
     assert rollback.cost.bytes_communicated < retrain.cost.bytes_communicated
 
 
+def test_retrain_without_the_only_founder_starts_when_the_next_hospital_joins(
+    tmp_path: Path,
+) -> None:
+    """hospital_b was removed earlier; removing hospital_a (the only founder) leaves
+    hospital_c, which joined late. The retrain is the federation as it would have run."""
+    setup = founded(make_setup(("hospital_a", TARGET), rounds=ROUNDS, join_rounds={TARGET: JOIN}))
+    run_fedavg(tiny_model(), setup, checkpoint_dir=tmp_path / "ckpt")
+
+    retrain = retrain_without(
+        "hospital_a",
+        with_tripwire(setup, "hospital_a"),
+        initial_checkpoint=tmp_path / "ckpt" / "round_000.json",
+        model_factory=tiny_model,
+    )
+
+    # hospital_c founds the retrain: its own moments set the normalisation ...
+    alone = founded(make_setup((TARGET,), rounds=ROUNDS))
+    assert retrain.normalization == alone.normalization
+    assert retrain.details["normalization_changed"] is True
+    assert retrain.details["clients"] == [TARGET]
+    # ... and it trains from its join round on, starting from the same w_0.
+    reference = tiny_model()
+    run_fedavg(reference, alone, start_round=JOIN, validate=False)
+    assert states_equal(retrain.model.state_dict(), reference.state_dict())
+    assert retrain.cost.rounds == ROUNDS - (JOIN - 1)
+
+
 def test_rollback_restores_the_exact_checkpoint_and_originals_are_untouched(
     tmp_path: Path,
 ) -> None:

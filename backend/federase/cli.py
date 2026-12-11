@@ -4,6 +4,7 @@ Commands:
     migrate                  apply database migrations
     create-platform-admin    create a platform admin (password prompted, or --password-stdin)
     create-hospital          register a hospital (its slug is the federation client id)
+    rejoin-hospital          let a hospital whose data was unlearned join new training runs
     verify-audit             recompute the audit hash chain; exit 1 if it is broken
     export-openapi           write the OpenAPI document (default: docs/openapi.json)
 
@@ -17,12 +18,16 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from sqlalchemy import select
+
 from federase.core.config import Settings, load_settings
 from federase.db.accounts import AccountError, create_hospital, create_user
 from federase.db.audit import verify_chain
 from federase.db.engine import create_db_engine
 from federase.db.migrate import upgrade_to_head
+from federase.db.models import Hospital
 from federase.db.session import make_session_factory, transaction
+from federase.jobs.membership import MembershipError, rejoin
 
 __all__ = ["main", "openapi_document"]
 
@@ -57,6 +62,8 @@ def _parser() -> argparse.ArgumentParser:
     hospital = commands.add_parser("create-hospital", help="register a hospital")
     hospital.add_argument("--slug", required=True, help="federation client id, e.g. hospital_a")
     hospital.add_argument("--name", required=True)
+    rejoin = commands.add_parser("rejoin-hospital", help="let an unlearned hospital train again")
+    rejoin.add_argument("--slug", required=True, help="e.g. hospital_b")
     commands.add_parser("verify-audit", help="verify the audit hash chain")
     export = commands.add_parser("export-openapi", help="write the OpenAPI document")
     export.add_argument("--output", type=Path, default=None)
@@ -99,9 +106,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                     print(
                         f"created platform admin {user.email} ({user.id}); enrol MFA at first login"
                     )
+                elif args.command == "rejoin-hospital":
+                    row = session.scalar(select(Hospital).where(Hospital.slug == args.slug))
+                    if row is None:
+                        raise AccountError(f"no hospital with slug {args.slug}")
+                    rejoin(session, None, row.id)
+                    print(f"{row.slug} takes part in the next training run again")
                 else:
                     created = create_hospital(session, slug=args.slug, name=args.name)
                     print(f"created hospital {created.slug} ({created.id})")
+        except MembershipError as exc:
+            print(f"error: {exc.message}", file=sys.stderr)
+            return 2
         except AccountError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2

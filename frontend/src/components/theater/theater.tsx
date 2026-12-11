@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
+import { RetryRun } from "@/components/app/retry-run";
 import { StatusPill } from "@/components/app/ui";
 import { Controls } from "@/components/theater/controls";
 import {
@@ -24,7 +25,8 @@ import { Stepper } from "@/components/theater/stepper";
 import { Waffle } from "@/components/theater/waffle";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { api, call } from "@/lib/api/client";
-import { useReducedMotion, useWebGLSupport } from "@/lib/hooks";
+import { useReducedMotion, useSession, useWebGLSupport } from "@/lib/hooks";
+import { canDecideDeletion } from "@/lib/roles";
 import { currentPhase, layoutOf, type PhaseItem, phaseItems, sceneOf, shortLabel } from "@/lib/theater/derive";
 import type { TheaterState } from "@/lib/theater/reducer";
 import type { Snapshot, TimelineEntry } from "@/lib/theater/timeline";
@@ -143,6 +145,43 @@ function ReportViewer({ jobId, onClose }: { jobId: string; onClose: () => void }
   );
 }
 
+/**
+ * What happens next for this request: a crashed or interrupted run can be run again
+ * (the approval stands); a run that was already run again links to the newer attempt.
+ */
+function NextAttempt({ snapshot }: { snapshot: Snapshot }) {
+  const session = useSession();
+  const role = session.status === "authenticated" ? session.user.role : "";
+  const workflow = snapshot.workflow;
+  if (!workflow) return null;
+  if (workflow.can_retry) {
+    return (
+      <section data-next-attempt="retry" className="glass mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-glass)] p-4">
+        <div className="max-w-[62ch]">
+          <p className="text-[14px] text-text">This run stopped before it could make a new model, so nothing changed.</p>
+          <p className="mt-1 text-[13px] text-text-muted">
+            {canDecideDeletion(role)
+              ? "It was a technical failure, not a verdict: the approval still stands, so you can run it again on the same model. It asks for your password and code first."
+              : "It was a technical failure, not a verdict. A platform admin can run it again; the hospital doesn't need to ask again."}
+          </p>
+        </div>
+        {canDecideDeletion(role) ? <RetryRun requestId={workflow.request_id} /> : null}
+      </section>
+    );
+  }
+  if (workflow.latest_job_id && workflow.latest_job_id !== snapshot.job.id) {
+    return (
+      <section data-next-attempt="newer" className="glass mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-glass)] p-4">
+        <p className="text-[14px] text-text">This request was run again after this attempt.</p>
+        <Link href={`/unlearning/${workflow.latest_job_id}`} className="text-[13px] text-glow-300 hover:text-glow-100">
+          Open the latest run →
+        </Link>
+      </section>
+    );
+  }
+  return null;
+}
+
 export function Theater({ jobId }: { jobId: string }) {
   const model = useTheater(jobId);
   const { snapshot, state, timeline } = model;
@@ -216,6 +255,8 @@ export function Theater({ jobId }: { jobId: string }) {
           ) : null}
         </div>
       </header>
+
+      <NextAttempt snapshot={data} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="glass relative min-h-[300px] overflow-hidden rounded-[var(--radius-glass)]" data-scene={view}>

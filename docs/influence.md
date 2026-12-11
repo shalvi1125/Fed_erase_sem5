@@ -81,7 +81,12 @@ Input normalisation constants are fixed when the federation starts, from the
 summed per-channel moments of the *founding* hospitals (join round 1). A
 hospital that joins later therefore has no influence on preprocessing.
 
-If the target is a founder, the retrain recomputes the constants without it.
+If the target is a founder, the retrain recomputes the constants without it. If
+it was the *only* founder (for example, the other founder was removed earlier),
+the retrain is the federation as it would have run without it: the earliest
+remaining hospitals found it (their moments set the constants), and the rounds
+before they join are idle, so the model stays at `w_0` until then. Its cost
+counts only the rounds in which someone trained.
 Subtraction and rollback cannot change them; that residual influence is
 recorded in each result's details.
 

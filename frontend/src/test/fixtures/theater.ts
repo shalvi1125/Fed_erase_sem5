@@ -40,6 +40,8 @@ export const snapshot: Snapshot = {
     decided_by: { email: "root@test.invalid", role: "platform_admin" },
     submit_step_up_at: t(-210),
     decide_step_up_at: t(-20),
+    latest_job_id: JOB,
+    can_retry: false,
   },
   influence_measure: "share of summed weighted update norms",
   participants: [

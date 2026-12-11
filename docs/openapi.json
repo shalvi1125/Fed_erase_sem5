@@ -557,6 +557,50 @@
         }
       }
     },
+    "/hospitals/{hospital_id}/rejoin": {
+      "post": {
+        "tags": [
+          "hospitals"
+        ],
+        "summary": "Rejoin Hospital",
+        "description": "Let a hospital whose data was unlearned take part in the next training run again.\n\nA platform admin, with step-up. The completed deletion stays in the record; the\ncurrent model is unchanged until a new training run.",
+        "operationId": "rejoin_hospital",
+        "parameters": [
+          {
+            "name": "hospital_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Hospital Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HospitalOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/hospitals/{hospital_id}/contributions": {
       "get": {
         "tags": [
@@ -1245,6 +1289,50 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/deletion-requests/{request_id}/retry": {
+      "post": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "Retry Deletion Request",
+        "description": "Run unlearning again after a run stopped with an error or was interrupted.\n\nSame approved request, same model, a new job. A platform admin, with step-up.",
+        "operationId": "retry_deletion_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2163,6 +2251,24 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "rejoined_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejoined At"
+          },
+          "withdrawn": {
+            "type": "boolean",
+            "title": "Withdrawn",
+            "description": "Its data was unlearned: new training runs leave it out until it rejoins.",
+            "default": false
           }
         },
         "type": "object",
@@ -3280,6 +3386,25 @@
             ],
             "title": "Decide Step Up At",
             "description": "Step-up granted to the approver within its lifetime before the decision."
+          },
+          "latest_job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Job Id",
+            "description": "The request's most recent unlearning job (differs after a retry)."
+          },
+          "can_retry": {
+            "type": "boolean",
+            "title": "Can Retry",
+            "description": "The run stopped with an error or was interrupted; a platform admin may run it again (POST /deletion-requests/{id}/retry).",
+            "default": false
           }
         },
         "type": "object",

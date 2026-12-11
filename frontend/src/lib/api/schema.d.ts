@@ -308,6 +308,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hospitals/{hospital_id}/rejoin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejoin Hospital
+         * @description Let a hospital whose data was unlearned take part in the next training run again.
+         *
+         *     A platform admin, with step-up. The completed deletion stays in the record; the
+         *     current model is unchanged until a new training run.
+         */
+        post: operations["rejoin_hospital"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hospitals/{hospital_id}/contributions": {
         parameters: {
             query?: never;
@@ -630,6 +653,28 @@ export interface paths {
          * @description Approve and start unlearning. A platform admin other than the requester, with step-up.
          */
         post: operations["approve_deletion_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deletion-requests/{request_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Deletion Request
+         * @description Run unlearning again after a run stopped with an error or was interrupted.
+         *
+         *     Same approved request, same model, a new job. A platform admin, with step-up.
+         */
+        post: operations["retry_deletion_request"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1010,6 +1055,14 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Rejoined At */
+            rejoined_at?: string | null;
+            /**
+             * Withdrawn
+             * @description Its data was unlearned: new training runs leave it out until it rejoins.
+             * @default false
+             */
+            withdrawn: boolean;
         };
         /**
          * InvitationAccept
@@ -1462,6 +1515,17 @@ export interface components {
              * @description Step-up granted to the approver within its lifetime before the decision.
              */
             decide_step_up_at: string | null;
+            /**
+             * Latest Job Id
+             * @description The request's most recent unlearning job (differs after a retry).
+             */
+            latest_job_id?: string | null;
+            /**
+             * Can Retry
+             * @description The run stopped with an error or was interrupted; a platform admin may run it again (POST /deletion-requests/{id}/retry).
+             * @default false
+             */
+            can_retry: boolean;
         };
         /**
          * TrainingConfigOut
@@ -1976,6 +2040,37 @@ export interface operations {
             };
         };
     };
+    rejoin_hospital: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hospital_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HospitalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_contributions: {
         parameters: {
             query?: never;
@@ -2450,6 +2545,37 @@ export interface operations {
                 "application/json": components["schemas"]["DeletionDecision"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_deletion_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

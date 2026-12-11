@@ -151,6 +151,7 @@ def create_scratch_database(settings: Settings, prefix: str) -> Settings:
             "job_runner_enabled": False,
             "auth_rate_limit": 1000,
             "public_rate_limit": 1000,
+            "session_rate_limit": 1000,
         }
     )
     engine = create_db_engine(scratch)

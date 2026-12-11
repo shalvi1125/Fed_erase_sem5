@@ -108,6 +108,8 @@ class Hospital(Base):
     slug: Mapped[str] = mapped_column(String(64), unique=True)  # = federation client id
     name: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = _created()
+    #: Set when a hospital whose data was unlearned joins training again (see jobs/membership.py).
+    rejoined_at: Mapped[datetime | None] = _ts(nullable=True)
 
 
 class User(Base):

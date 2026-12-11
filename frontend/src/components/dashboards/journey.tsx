@@ -385,6 +385,7 @@ export function PlatformJourney() {
             derivedVersions: (versions.data ?? []).filter((v) => v.parent_version !== null).length,
             invitations: invitations.data ?? [],
             deletions: deletions.data ?? [],
+            activeTrainingJobId: model.data?.training_job_id ?? null,
             now: invitations.dataUpdatedAt,
           })}
           footnote="Trying both roles on one computer? A browser holds one signed-in account, so open the hospital admin's account in a private window."
@@ -407,6 +408,7 @@ export function HospitalJourney() {
             hasActiveModel: model.data != null,
             derivedVersions: (versions.data ?? []).filter((v) => v.parent_version !== null).length,
             deletions: deletions.data ?? [],
+            activeTrainingJobId: model.data?.training_job_id ?? null,
           })}
           footnote="You see only your hospital's records. Unlearning is approximate: it is measured against a model retrained without your data."
         />

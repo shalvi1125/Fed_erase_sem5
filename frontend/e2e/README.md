@@ -1,5 +1,11 @@
 # End-to-end checks
 
+`app.spec.ts` signs in as the platform admin and the hospital admin (reloading the
+code page first, which must keep the sign-in step), then opens every app page for
+that role, a job's progress page and, when there is one, a deletion's Theater. It
+fails on a console error, an uncaught page error, a failed or 5xx API call, or an
+error panel on the page. It changes nothing, so it is safe to run on any stack.
+
 `theater.spec.ts` drives a REAL deletion through a running stack and watches the
 Unlearning Theater live, then replays the same job. Nothing is mocked; it creates
 a deletion request, approves it and runs a real unlearning job (minutes on CPU).

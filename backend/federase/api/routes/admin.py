@@ -27,7 +27,7 @@ admin_router = APIRouter(prefix="/admin", tags=["admin"])
 @public_router.post(
     "/access-requests",
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(rate_limit("access_request", public=True))],
+    dependencies=[Depends(rate_limit("access_request", kind="public"))],
 )
 def request_access(body: AccessRequestIn, db: DbDep) -> dict[str, str]:
     """Store a request for access; a platform admin may follow up with an invitation."""

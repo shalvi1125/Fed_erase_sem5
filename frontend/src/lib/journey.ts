@@ -2,6 +2,11 @@
  * The train -> delete -> unlearn -> verify cycle as steps per role, each with its
  * state read from live platform data (jobs, models, invitations, deletion requests).
  * Pure functions: the overview fetches the data and renders what these return.
+ *
+ * One cycle is the active model's: only requests made against it count, so a
+ * deletion finished on an earlier model never shows as this model's progress. When
+ * the cycle's latest request ended without a new model (rejected, an error, or no
+ * strategy passed verification), the flow goes back to "request" and says why.
  */
 
 export type StepState = "done" | "active" | "todo" | "waiting" | "failed";
@@ -22,7 +27,8 @@ export interface JourneyStep {
   action?: { label: string; href: string };
 }
 
-type Draft = Omit<JourneyStep, "short" | "icon" | "actor">;
+/** A step before its flowchart metadata; ``actor`` overrides the usual one (a retry is a person's). */
+type Draft = Omit<JourneyStep, "short" | "icon" | "actor"> & { actor?: StepActor };
 
 const META: Record<string, Pick<JourneyStep, "short" | "icon" | "actor">> = {
   train: { short: "Train", icon: "train", actor: "platform_admin" },
@@ -35,7 +41,7 @@ const META: Record<string, Pick<JourneyStep, "short" | "icon" | "actor">> = {
   result: { short: "New model", icon: "result", actor: "system" },
 };
 
-const finish = (steps: Draft[]): JourneyStep[] => steps.map((step) => ({ ...step, ...META[step.key]! }));
+const finish = (steps: Draft[]): JourneyStep[] => steps.map((step) => ({ ...META[step.key]!, ...step, actor: step.actor ?? META[step.key]!.actor }));
 
 export interface JobLike {
   id: string;
@@ -49,6 +55,10 @@ export interface DeletionLike {
   status: string;
   unlearn_job_id: string | null;
   created_at: string;
+  /** The model's training job the request was made against. */
+  training_job_id?: string | null;
+  /** The recorded outcome once settled ({outcome: "promoted" | "not_promoted" | "error" | "interrupted"}). */
+  result?: { [key: string]: unknown } | null;
 }
 
 export interface InviteLike {
@@ -63,6 +73,43 @@ const APPROVED = ["approved", "running", "completed", "failed"];
 
 const newest = <T extends { created_at: string }>(items: readonly T[]): T | undefined =>
   [...items].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+
+/** The requests of the active model's cycle (all of them when that model is unknown). */
+function cycleOf(deletions: readonly DeletionLike[], activeTrainingJobId: string | null | undefined): DeletionLike[] {
+  if (activeTrainingJobId === undefined) return [...deletions];
+  return deletions.filter((d) => d.training_job_id === activeTrainingJobId);
+}
+
+/** Failed-run outcomes that are technical, not a verdict: the approved request can run again. */
+export const RETRYABLE_OUTCOMES: readonly string[] = ["error", "interrupted"];
+
+/** Whether a platform admin can run this request again (POST /deletion-requests/{id}/retry). */
+export const isRetryable = (request: Pick<DeletionLike, "status" | "result">): boolean =>
+  request.status === "failed" && RETRYABLE_OUTCOMES.includes(String(request.result?.outcome));
+
+interface Ended {
+  /** One sentence: why the last attempt made no new model. */
+  why: string;
+  href: string;
+  /** The run stopped for a technical reason; the approval stands and it can run again. */
+  retryable: boolean;
+}
+
+/** Why the cycle's latest request ended without a new model, or null if it did not. */
+export function endedWithout(latest: DeletionLike | undefined): Ended | null {
+  if (!latest) return null;
+  if (latest.status === "rejected") return { why: "The last request was rejected; the reason is on the request.", href: "/app/deletions", retryable: false };
+  if (latest.status !== "failed") return null;
+  const href = latest.unlearn_job_id ? `/unlearning/${latest.unlearn_job_id}` : "/app/deletions";
+  const outcome = latest.result?.outcome;
+  const why =
+    outcome === "error"
+      ? "The last unlearning run stopped with an error before it could make a new model, so nothing changed."
+      : outcome === "interrupted"
+        ? "The last unlearning run was interrupted when the API restarted, so nothing changed."
+        : "No strategy passed verification last time, so nothing was promoted.";
+  return { why, href, retryable: isRetryable(latest) };
+}
 
 function trainingStep(jobs: readonly JobLike[], hasModel: boolean, canTrain: boolean): Draft {
   const base = { key: "train", title: "Train the global model" };
@@ -91,9 +138,36 @@ function trainingStep(jobs: readonly JobLike[], hasModel: boolean, canTrain: boo
     : { ...base, state: "waiting", detail: "Waiting for a platform admin to start federated training." };
 }
 
-function unlearningStep(deletions: readonly DeletionLike[], jobs: readonly JobLike[]): Draft {
+/**
+ * The cycle's latest request, unless it ended without a new model for good (then a new
+ * request is needed). A crashed or interrupted run keeps its approval: it is still current.
+ */
+function current(latest: DeletionLike | undefined): DeletionLike | undefined {
+  const ended = endedWithout(latest);
+  return ended && !ended.retryable ? undefined : latest;
+}
+
+function unlearningStep(latest: DeletionLike | undefined, jobs: readonly JobLike[], canRetry: boolean): Draft {
   const base = { key: "watch", title: "Watch the unlearning" };
-  const request = newest(deletions.filter((d) => d.unlearn_job_id !== null));
+  const ended = endedWithout(latest);
+  if (ended?.retryable) {
+    return canRetry
+      ? {
+          ...base,
+          state: "todo",
+          actor: "platform_admin",
+          detail: `${ended.why} The approval still stands, so you can run it again on the same model.`,
+          action: { label: "Run it again", href: ended.href },
+        }
+      : {
+          ...base,
+          state: "waiting",
+          actor: "platform_admin",
+          detail: `${ended.why} A platform admin can run it again; you don't need to ask again.`,
+          action: { label: "See what happened", href: ended.href },
+        };
+  }
+  const request = current(latest);
   const job = request ? jobs.find((j) => j.id === request.unlearn_job_id) : undefined;
   if (!request || !request.unlearn_job_id) {
     return { ...base, state: "waiting", detail: "After approval, the Theater shows every recorded step as it happens." };
@@ -102,15 +176,12 @@ function unlearningStep(deletions: readonly DeletionLike[], jobs: readonly JobLi
   if (request.status === "approved" || request.status === "running" || (job && ACTIVE.includes(job.status))) {
     return { ...base, state: "active", detail: "Unlearning is running now.", action: { label: "Watch it live", href } };
   }
-  if (request.status === "failed") {
-    return { ...base, state: "failed", detail: "No strategy passed verification, so nothing was promoted. The Theater shows why.", action: { label: "Open the Theater", href } };
-  }
   return { ...base, state: "done", detail: "Replay it step by step, measured against a model retrained without the hospital.", action: { label: "Replay in the Theater", href } };
 }
 
-function resultStep(deletions: readonly DeletionLike[], derivedVersions: number, href: string, actionLabel: string): Draft {
+function resultStep(latest: DeletionLike | undefined, derivedVersions: number, href: string, actionLabel: string): Draft {
   const base = { key: "result", title: "Check the new model" };
-  if (deletions.some((d) => d.status === "completed") && derivedVersions > 0) {
+  if (latest?.status === "completed" && derivedVersions > 0) {
     return { ...base, state: "done", detail: "The unlearned model passed verification and is now active.", action: { label: actionLabel, href } };
   }
   return { ...base, state: "waiting", detail: "Only a version that passes verification is promoted." };
@@ -123,6 +194,8 @@ export interface PlatformJourneyInput {
   derivedVersions: number;
   invitations: readonly InviteLike[];
   deletions: readonly DeletionLike[];
+  /** The active model's training job: its requests form the current cycle. */
+  activeTrainingJobId?: string | null;
   now: number;
 }
 
@@ -131,9 +204,12 @@ export function platformJourney(input: PlatformJourneyInput): JourneyStep[] {
   const hospitalInvites = input.invitations.filter((i) => i.role === "hospital_admin");
   const accepted = hospitalInvites.filter((i) => i.used_at !== null).length;
   const open = hospitalInvites.filter((i) => i.used_at === null && Date.parse(i.expires_at) > input.now).length;
-  const submitted = deletions.filter((d) => d.status === "submitted").length;
-  const requested = deletions.filter((d) => AFTER_SUBMIT.includes(d.status));
-  const drafts = deletions.filter((d) => d.status === "draft").length;
+  const cycle = cycleOf(deletions, input.activeTrainingJobId);
+  const latest = newest(cycle.filter((d) => d.status !== "draft"));
+  const ended = endedWithout(latest);
+  const live = current(latest);
+  const submitted = cycle.filter((d) => d.status === "submitted").length;
+  const drafts = cycle.filter((d) => d.status === "draft").length;
 
   const invite: Draft =
     accepted > 0
@@ -155,9 +231,17 @@ export function platformJourney(input: PlatformJourneyInput): JourneyStep[] {
           };
 
   const request: Draft =
-    requested.length > 0
-      ? { key: "request", title: "A hospital requests deletion", state: "done", detail: `${requested.length} request${requested.length === 1 ? "" : "s"} submitted so far.` }
-      : {
+    live && AFTER_SUBMIT.includes(live.status)
+      ? { key: "request", title: "A hospital requests deletion", state: "done", detail: "A hospital asked to remove its data from the active model." }
+      : ended && drafts === 0
+        ? {
+            key: "request",
+            title: "A hospital requests deletion",
+            state: "waiting",
+            detail: `${ended.why} The hospital's admin can ask again from Deletions.`,
+            action: { label: "See what happened", href: ended.href },
+          }
+        : {
           key: "request",
           title: "A hospital requests deletion",
           state: "waiting",
@@ -176,7 +260,7 @@ export function platformJourney(input: PlatformJourneyInput): JourneyStep[] {
           detail: `${submitted} request${submitted === 1 ? " is" : "s are"} waiting. Approving asks for your password and code, then unlearning starts.`,
           action: { label: submitted === 1 ? "Review the request" : `Review ${submitted} requests`, href: "/app/deletions" },
         }
-      : deletions.some((d) => APPROVED.includes(d.status))
+      : live && APPROVED.includes(live.status)
         ? { key: "approve", title: "Approve the request", state: "done", detail: "Approved by a different person than the one who asked (four-eyes rule)." }
         : { key: "approve", title: "Approve the request", state: "waiting", detail: "Submitted requests appear here for a platform admin to approve or reject." };
 
@@ -185,8 +269,8 @@ export function platformJourney(input: PlatformJourneyInput): JourneyStep[] {
     invite,
     request,
     approve,
-    unlearningStep(deletions, jobs),
-    resultStep(deletions, input.derivedVersions, "/app/models", "View model versions"),
+    unlearningStep(latest, jobs, true),
+    resultStep(latest, input.derivedVersions, "/app/models", "View model versions"),
   ]);
 }
 
@@ -196,16 +280,27 @@ export interface HospitalJourneyInput {
   derivedVersions: number;
   /** This hospital's own requests (the API returns only those). */
   deletions: readonly DeletionLike[];
+  /** The active model's training job: its requests form the current cycle. */
+  activeTrainingJobId?: string | null;
 }
 
 export function hospitalJourney(input: HospitalJourneyInput): JourneyStep[] {
-  const { deletions } = input;
-  const latest = newest(deletions);
-  const status = latest?.status;
+  const latest = newest(cycleOf(input.deletions, input.activeTrainingJobId));
+  const ended = endedWithout(latest);
+  const live = current(latest);
+  const status = live?.status;
 
-  const create: Draft = latest
+  const create: Draft = live
     ? { key: "create", title: "Create a deletion request", state: "done", detail: "Your request is recorded with its reason." }
-    : input.hasActiveModel
+    : ended
+      ? {
+          key: "create",
+          title: "Create a deletion request",
+          state: "todo",
+          detail: `${ended.why.replace("The last request was", "Your last request was")} You can ask again.${ended.href.startsWith("/unlearning/") ? " The Theater shows what happened." : ""}`,
+          action: { label: "New deletion request", href: "/app/deletions" },
+        }
+      : input.hasActiveModel
       ? {
           key: "create",
           title: "Create a deletion request",
@@ -231,9 +326,7 @@ export function hospitalJourney(input: HospitalJourneyInput): JourneyStep[] {
   const approval: Draft =
     status === "submitted"
       ? { key: "approve", title: "A platform admin approves", state: "waiting", detail: "Waiting for a platform admin to approve or reject it." }
-      : status === "rejected"
-        ? { key: "approve", title: "A platform admin approves", state: "failed", detail: "It was rejected; the reason is on the request. You can create a new one.", action: { label: "See the decision", href: "/app/deletions" } }
-        : status && APPROVED.includes(status)
+      : status && APPROVED.includes(status)
           ? { key: "approve", title: "A platform admin approves", state: "done", detail: "Approved. Unlearning was queued." }
           : { key: "approve", title: "A platform admin approves", state: "waiting", detail: "A platform admin reviews submitted requests." };
 
@@ -242,8 +335,8 @@ export function hospitalJourney(input: HospitalJourneyInput): JourneyStep[] {
     create,
     submit,
     approval,
-    unlearningStep(deletions, input.jobs),
-    resultStep(deletions, input.derivedVersions, "/app/models", "View model versions"),
+    unlearningStep(latest, input.jobs, false),
+    resultStep(latest, input.derivedVersions, "/app/models", "View model versions"),
   ]);
 }
 

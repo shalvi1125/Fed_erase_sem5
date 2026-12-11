@@ -15,7 +15,8 @@ export type SessionState =
   | { status: "anonymous"; user: null; reason?: "expired" | "signed-out" }
   | { status: "authenticated"; user: User };
 
-export type RefreshOutcome = "ok" | "unauthenticated" | "unavailable";
+/** "rate-limited": the API asked us to slow down (429); the session is probably fine. */
+export type RefreshOutcome = "ok" | "unauthenticated" | "unavailable" | "rate-limited";
 
 export const CSRF_COOKIE = "federase_csrf";
 /** Refresh this long before the access token expires. */
@@ -119,7 +120,8 @@ export function refreshSession(fetchImpl: typeof fetch = fetch): Promise<Refresh
       endSession(state.status === "authenticated" ? "expired" : undefined);
       return "unauthenticated";
     }
-    return "unavailable"; // 429 / 5xx: keep whatever state we had
+    // Keep whatever state we had: a 429 is a pause, a 5xx a server problem.
+    return response.status === 429 ? "rate-limited" : "unavailable";
   }).finally(() => {
     inflight = null;
   });

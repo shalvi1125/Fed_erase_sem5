@@ -10,10 +10,14 @@ States: draft -> submitted -> approved|rejected -> running -> completed|failed.
   later requests wait for a new training run, which leaves out every hospital
   with a completed deletion.
 * Approval enqueues the ``unlearn`` job; the job sets running/completed/failed.
+* A run that stopped for a technical reason (an error, or the runner restarting)
+  can be run again by a platform admin (step-up, enforced by the route): the same
+  approved request on the same model gets a new ``unlearn`` job. A run where no
+  strategy passed verification, or a rejection, is an outcome and is final.
 """
 
 import uuid
-from typing import Literal
+from typing import Final, Literal
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -31,7 +35,20 @@ from federase.db.models import (
 )
 from federase.jobs.queue import busy, enqueue, lock_scheduling
 
-__all__ = ["WorkflowError", "approve", "create_request", "decide", "reject", "submit"]
+__all__ = [
+    "RETRYABLE_OUTCOMES",
+    "WorkflowError",
+    "approve",
+    "can_retry",
+    "create_request",
+    "decide",
+    "reject",
+    "retry",
+    "submit",
+]
+
+#: Failed-run outcomes that are technical, not a verdict, so the run may be retried.
+RETRYABLE_OUTCOMES: Final = ("error", "interrupted")
 
 
 class WorkflowError(Exception):
@@ -172,6 +189,61 @@ def decide(
     request.status = "approved"
     request.unlearn_job_id = job.id
     _audit(session, "deletion.approved", actor, request, unlearn_job_id=str(job.id))
+    return request
+
+
+def can_retry(request: DeletionRequest) -> bool:
+    """Whether the request's last run stopped for a technical reason (see ``retry``)."""
+    outcome = (request.result or {}).get("outcome")
+    return request.status == "failed" and outcome in RETRYABLE_OUTCOMES
+
+
+def retry(session: Session, actor: User, request_id: uuid.UUID) -> DeletionRequest:
+    """Failed (error or interruption) -> approved again, with a new ``unlearn`` job.
+
+    The approval already given stays the decision (four eyes); only the run is
+    repeated, on the same model, and the retry is audited with the previous job.
+    """
+    if actor.role != "platform_admin":
+        raise WorkflowError(403, "only a platform admin can run unlearning again")
+    request = _locked(session, request_id)
+    if not can_retry(request):
+        raise WorkflowError(
+            409, "only a run that stopped with an error or was interrupted can be run again"
+        )
+    lock_scheduling(session)
+    if busy(session, "fl_training") or busy(session, "unlearn"):
+        raise WorkflowError(409, "another training or unlearning job is in progress; retry later")
+    training = eligible_training_job(session, request.hospital_id)
+    if training.id != request.training_job_id:
+        raise WorkflowError(
+            409, "the active model changed since this request was approved; request again"
+        )
+    previous = request.unlearn_job_id
+    job = enqueue(
+        session,
+        job_type="unlearn",
+        params={"deletion_request_id": str(request.id)},
+        actor=actor,
+        hospital_id=request.hospital_id,
+        training_job_id=training.id,
+    )
+    request.status = "approved"
+    request.unlearn_job_id = job.id
+    request.result = None
+    request.completed_at = None
+    try:
+        session.flush()
+    except IntegrityError as exc:  # the hospital opened another request meanwhile
+        raise WorkflowError(409, "this hospital already has an active deletion request") from exc
+    _audit(
+        session,
+        "deletion.retried",
+        actor,
+        request,
+        unlearn_job_id=str(job.id),
+        previous_job_id=None if previous is None else str(previous),
+    )
     return request
 
 

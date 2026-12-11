@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import { accessStatus } from "./access";
-import { type DeletionLike, type JobLike, hospitalJourney, nextStep, platformJourney } from "./journey";
+import { type DeletionLike, type JobLike, endedWithout, hospitalJourney, isRetryable, nextStep, platformJourney } from "./journey";
 import { readTraining, totalRounds } from "./training";
 
 const NOW = Date.parse("2026-12-10T12:00:00Z");
 const job = (id: string, type: string, status: string, created_at = "2026-12-10T10:00:00Z"): JobLike => ({ id, type, status, created_at });
-const request = (status: string, unlearn_job_id: string | null = null, created_at = "2026-12-10T11:00:00Z"): DeletionLike => ({
-  id: `r-${status}`,
+const request = (
+  status: string,
+  unlearn_job_id: string | null = null,
+  created_at = "2026-12-10T11:00:00Z",
+  extra: Partial<DeletionLike> = {},
+): DeletionLike => ({
+  id: `r-${status}-${created_at}`,
   status,
   unlearn_job_id,
   created_at,
+  ...extra,
 });
 const empty = { jobs: [], hasActiveModel: false, derivedVersions: 0, invitations: [], deletions: [], now: NOW };
 const states = (steps: { key: string; state: string }[]) => Object.fromEntries(steps.map((s) => [s.key, s.state]));
@@ -64,10 +70,68 @@ describe("platform admin journey", () => {
     expect(nextStep(done)).toBeNull();
   });
 
-  it("reports a deletion where no strategy passed verification", () => {
-    const steps = platformJourney({ ...empty, hasActiveModel: true, jobs: [job("u1", "unlearn", "succeeded")], deletions: [request("failed", "u1")] });
-    expect(steps.find((s) => s.key === "watch")).toMatchObject({ state: "failed" });
-    expect(steps.find((s) => s.key === "result")).toMatchObject({ state: "waiting" });
+  it("after no strategy passed verification, goes back to a new request and says why", () => {
+    const steps = platformJourney({
+      ...empty,
+      hasActiveModel: true,
+      invitations: [{ role: "hospital_admin", used_at: "2026-12-10T09:00:00Z", expires_at: "2026-12-12T00:00:00Z" }],
+      jobs: [job("u1", "unlearn", "succeeded")],
+      deletions: [request("failed", "u1", undefined, { result: { outcome: "not_promoted" } })],
+    });
+    expect(nextStep(steps)).toMatchObject({ key: "request", state: "waiting", action: { href: "/unlearning/u1" } });
+    expect(nextStep(steps)!.detail).toContain("No strategy passed verification");
+    expect(states(steps)).toMatchObject({ approve: "waiting", watch: "waiting", result: "waiting" });
+  });
+
+  it("reads each cycle against the active model: an old completed deletion does not count", () => {
+    // Hospital B's deletion completed on the earlier model (t0); a new model (t1) was
+    // trained without B; hospital A's request on t1 crashed before making a model.
+    const steps = platformJourney({
+      ...empty,
+      hasActiveModel: true,
+      derivedVersions: 1,
+      activeTrainingJobId: "t1",
+      invitations: [{ role: "hospital_admin", used_at: "2026-12-10T09:00:00Z", expires_at: "2026-12-12T00:00:00Z" }],
+      jobs: [job("u2", "unlearn", "failed"), job("t1", "fl_training", "succeeded"), job("u1", "unlearn", "succeeded"), job("t0", "fl_training", "succeeded")],
+      deletions: [
+        request("completed", "u1", "2026-12-10T08:00:00Z", { training_job_id: "t0", result: { outcome: "promoted" } }),
+        request("failed", "u2", "2026-12-11T05:24:00Z", { training_job_id: "t1", result: { outcome: "error", error: "ValueError: boom" } }),
+      ],
+    });
+    // The crash is not a verdict: the approval stands and the platform admin runs it again.
+    expect(states(steps)).toEqual({ train: "done", invite: "done", request: "done", approve: "done", watch: "todo", result: "waiting" });
+    const next = nextStep(steps)!;
+    expect(next).toMatchObject({ key: "watch", actor: "platform_admin", action: { label: "Run it again", href: "/unlearning/u2" } });
+    expect(next.detail).toContain("stopped with an error");
+    expect(next.detail).not.toContain("No strategy passed");
+
+    // The hospital asks again: the new request is this cycle's, so approval is next.
+    const again = platformJourney({
+      ...empty,
+      hasActiveModel: true,
+      invitations: [{ role: "hospital_admin", used_at: "2026-12-10T09:00:00Z", expires_at: "2026-12-12T00:00:00Z" }],
+      activeTrainingJobId: "t1",
+      deletions: [
+        request("failed", "u2", "2026-12-11T05:24:00Z", { training_job_id: "t1", result: { outcome: "error" } }),
+        request("submitted", null, "2026-12-11T06:00:00Z", { training_job_id: "t1" }),
+      ],
+    });
+    expect(nextStep(again)).toMatchObject({ key: "approve", state: "todo" });
+    expect(states(again)).toMatchObject({ request: "done" });
+  });
+
+  it("explains every way an attempt can end without a new model", () => {
+    expect(endedWithout(request("failed", "u1", undefined, { result: { outcome: "error" } }))).toMatchObject({ retryable: true });
+    expect(endedWithout(request("failed", "u1", undefined, { result: { outcome: "error" } }))?.why).toContain("stopped with an error");
+    expect(endedWithout(request("failed", "u1", undefined, { result: { outcome: "interrupted" } }))).toMatchObject({ retryable: true });
+    expect(endedWithout(request("failed", "u1", undefined, { result: { outcome: "interrupted" } }))?.why).toContain("interrupted");
+    expect(endedWithout(request("failed", "u1", undefined, { result: { outcome: "not_promoted" } }))).toMatchObject({ retryable: false });
+    expect(endedWithout(request("failed", "u1", undefined, { result: { outcome: "not_promoted" } }))?.why).toContain("No strategy passed");
+    expect(endedWithout(request("rejected"))).toMatchObject({ href: "/app/deletions", retryable: false });
+    expect(isRetryable(request("failed", "u1", undefined, { result: null }))).toBe(false);
+    expect(isRetryable(request("completed", "u1", undefined, { result: { outcome: "error" } }))).toBe(false);
+    for (const status of ["draft", "submitted", "approved", "running", "completed"]) expect(endedWithout(request(status))).toBeNull();
+    expect(endedWithout(undefined)).toBeNull();
   });
 });
 
@@ -86,7 +150,33 @@ describe("hospital admin journey", () => {
     expect(nextStep(hospitalJourney(trained))).toMatchObject({ key: "create", state: "todo", action: { href: "/app/deletions" } });
     expect(nextStep(hospitalJourney({ ...trained, deletions: [request("draft")] }))).toMatchObject({ key: "submit", state: "todo" });
     expect(nextStep(hospitalJourney({ ...trained, deletions: [request("submitted")] }))).toMatchObject({ key: "approve", state: "waiting" });
-    expect(nextStep(hospitalJourney({ ...trained, deletions: [request("rejected")] }))).toMatchObject({ key: "approve", state: "failed" });
+    expect(nextStep(hospitalJourney({ ...trained, deletions: [request("rejected")] }))).toMatchObject({ key: "create", state: "todo" });
+  });
+
+  it("after a crashed run, tells the hospital it does not need to ask again", () => {
+    const steps = hospitalJourney({
+      ...input,
+      hasActiveModel: true,
+      activeTrainingJobId: "t1",
+      deletions: [request("failed", "u2", undefined, { training_job_id: "t1", result: { outcome: "error" } })],
+    });
+    expect(states(steps)).toMatchObject({ create: "done", submit: "done", approve: "done", watch: "waiting", result: "waiting" });
+    const next = nextStep(steps)!;
+    expect(next).toMatchObject({ key: "watch", actor: "platform_admin", action: { label: "See what happened", href: "/unlearning/u2" } });
+    expect(next.detail).toContain("you don't need to ask again");
+  });
+
+  it("after no strategy passed, asks the hospital to request again", () => {
+    const steps = hospitalJourney({
+      ...input,
+      hasActiveModel: true,
+      activeTrainingJobId: "t1",
+      deletions: [request("failed", "u2", undefined, { training_job_id: "t1", result: { outcome: "not_promoted" } })],
+    });
+    const next = nextStep(steps)!;
+    expect(next).toMatchObject({ key: "create", state: "todo", action: { href: "/app/deletions" } });
+    expect(next.detail).toContain("You can ask again. The Theater shows what happened.");
+    expect(states(steps)).toMatchObject({ submit: "waiting", approve: "waiting", watch: "waiting", result: "waiting" });
   });
 });
 

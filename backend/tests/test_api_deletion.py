@@ -1,8 +1,10 @@
 """Prompt 4: the deletion workflow, step-up expiry and the four-eyes rule."""
 
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
-from platform_helpers import bearer, expired_step_up, login, seed_platform, step_up
+from platform_helpers import Platform, bearer, expired_step_up, login, seed_platform, step_up
 from sqlalchemy import select
 
 from federase.core.config import Settings
@@ -124,3 +126,108 @@ def test_approval_waits_for_a_running_training_job(
     )
     assert blocked.status_code == 409
     assert "in progress" in blocked.json()["detail"]
+
+
+def _end_run(
+    factory: SessionFactory,
+    platform: Platform,
+    outcome: str | None,
+    *,
+    status: str = "failed",
+    training_job: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Put the seeded request where a finished unlearning run leaves it."""
+    with transaction(factory) as session:
+        request = session.get(DeletionRequest, platform.c_request)
+        assert request is not None
+        job = Job(
+            type="unlearn",
+            status="failed" if outcome in ("error", "interrupted") else "succeeded",
+            params={"deletion_request_id": str(request.id)},
+            hospital_id=request.hospital_id,
+            training_job_id=platform.training_job,
+            error="ValueError: boom" if outcome == "error" else None,
+        )
+        session.add(job)
+        session.flush()
+        request.status = status
+        request.training_job_id = training_job or platform.training_job
+        request.unlearn_job_id = job.id
+        request.result = None if outcome is None else {"outcome": outcome}
+        return job.id
+
+
+def test_a_run_that_crashed_can_be_run_again_by_a_platform_admin_with_step_up(
+    api: TestClient, factory: SessionFactory, platform_settings: Settings
+) -> None:
+    platform = seed_platform(factory, platform_settings)
+    crashed = _end_run(factory, platform, "error")
+    root, c_admin = platform.accounts["platform"], platform.accounts["c_admin"]
+    url = f"/deletion-requests/{platform.c_request}/retry"
+    root_token = login(api, root)
+    assert api.post(url, headers=bearer(root_token)).status_code == 403  # step-up required
+    c_token = login(api, c_admin)
+    hospital = api.post(url, headers=bearer(c_token, step_up(api, c_admin, c_token)))
+    assert hospital.status_code == 403  # hospital admins cannot start jobs
+
+    retried = api.post(url, headers=bearer(root_token, step_up(api, root, root_token)))
+    assert retried.status_code == 200, retried.text
+    body = retried.json()
+    assert body["status"] == "approved"
+    assert body["result"] is None
+    assert body["unlearn_job_id"] not in (None, str(crashed))
+    with factory() as session:
+        job = session.get(Job, body["unlearn_job_id"])
+        assert job is not None
+        assert (job.type, job.status, job.training_job_id) == (
+            "unlearn",
+            "queued",
+            platform.training_job,
+        )
+        entry = session.scalars(select(AuditLog).where(AuditLog.action == "deletion.retried")).one()
+        assert entry.payload["previous_job_id"] == str(crashed)
+        assert entry.payload["unlearn_job_id"] == body["unlearn_job_id"]
+        assert entry.actor_id == root.user_id
+        assert verify_chain(session).ok
+    again = api.post(url, headers=bearer(root_token, step_up(api, root, root_token)))
+    assert again.status_code == 409  # it is running again, not failed
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [("failed", "not_promoted"), ("rejected", None), ("completed", "promoted")],
+)
+def test_a_verdict_is_final_and_cannot_be_run_again(
+    api: TestClient, factory: SessionFactory, platform_settings: Settings, status: str, outcome: str
+) -> None:
+    """No strategy passing verification, a rejection or a completed deletion is an outcome."""
+    platform = seed_platform(factory, platform_settings)
+    _end_run(factory, platform, outcome, status=status)
+    root = platform.accounts["platform"]
+    token = login(api, root)
+    refused = api.post(
+        f"/deletion-requests/{platform.c_request}/retry",
+        headers=bearer(token, step_up(api, root, token)),
+    )
+    assert refused.status_code == 409
+    assert "error or was interrupted" in refused.json()["detail"]
+
+
+def test_an_interrupted_run_on_an_older_model_needs_a_new_request(
+    api: TestClient, factory: SessionFactory, platform_settings: Settings
+) -> None:
+    platform = seed_platform(factory, platform_settings)
+    with transaction(factory) as session:
+        older = Job(type="fl_training", status="succeeded", params={"config": "test.yaml"})
+        session.add(older)
+        session.flush()
+        older_id = older.id
+    _end_run(factory, platform, "interrupted", training_job=older_id)
+    root = platform.accounts["platform"]
+    token = login(api, root)
+    refused = api.post(
+        f"/deletion-requests/{platform.c_request}/retry",
+        headers=bearer(token, step_up(api, root, token)),
+    )
+    assert refused.status_code == 409
+    assert "active model changed" in refused.json()["detail"]

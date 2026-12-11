@@ -56,6 +56,15 @@ class TheaterWorkflow(BaseModel):
     decide_step_up_at: datetime | None = Field(
         description="Step-up granted to the approver within its lifetime before the decision."
     )
+    latest_job_id: uuid.UUID | None = Field(
+        default=None,
+        description="The request's most recent unlearning job (differs after a retry).",
+    )
+    can_retry: bool = Field(
+        default=False,
+        description="The run stopped with an error or was interrupted; a platform admin may "
+        "run it again (POST /deletion-requests/{id}/retry).",
+    )
 
 
 class TheaterParticipant(BaseModel):

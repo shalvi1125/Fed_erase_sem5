@@ -24,12 +24,15 @@ export function totp(secret: string, window: number): string {
   return value.toString().padStart(6, "0");
 }
 
+/** Shared by every clock in the worker, so specs run back to back never replay a code. */
+const used = new Map<string, number>();
+
 /**
  * Codes are single-use per account (the API rejects a replayed window), so every
  * new code for an account waits for a window later than the last one it used.
  */
 export class CodeClock {
-  private readonly used = new Map<string, number>();
+  private readonly used = used;
 
   async next(account: string, secret: string): Promise<string> {
     for (;;) {

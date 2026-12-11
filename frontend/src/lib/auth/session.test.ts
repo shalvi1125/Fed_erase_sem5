@@ -58,16 +58,16 @@ describe("refreshSession", () => {
     expect(getAccessToken()).toBeNull();
   });
 
-  it("keeps state on network errors, 429 and 5xx (unavailable)", async () => {
-    const responders: (() => Response | Promise<Response>)[] = [
-      () => Promise.reject(new TypeError("offline")),
-      () => json({ detail: "slow down" }, 429, { "Retry-After": "5" }),
-      () => json({ detail: "boom" }, 503),
+  it("keeps state on network errors and 5xx (unavailable) and on 429 (rate-limited)", async () => {
+    const cases: [() => Response | Promise<Response>, string][] = [
+      [() => Promise.reject(new TypeError("offline")), "unavailable"],
+      [() => json({ detail: "slow down" }, 429, { "Retry-After": "5" }), "rate-limited"],
+      [() => json({ detail: "boom" }, 503), "unavailable"],
     ];
-    for (const respond of responders) {
+    for (const [respond, outcome] of cases) {
       __resetSessionForTests();
       mockFetch(respond);
-      await expect(refreshSession()).resolves.toBe("unavailable");
+      await expect(refreshSession()).resolves.toBe(outcome);
       expect(getSnapshot().status).toBe("unknown");
     }
   });

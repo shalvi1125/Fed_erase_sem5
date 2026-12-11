@@ -15,6 +15,9 @@ function Centered({ children }: { children: ReactNode }) {
   );
 }
 
+/** A 429 on refresh is a short pause, not an outage: retry on our own after this. */
+export const RATE_LIMIT_RETRY_MS = 15_000;
+
 /**
  * Route protection for /app: restore the session from the refresh cookie (the
  * access token lives in memory only), else send the user to sign in.
@@ -23,7 +26,7 @@ export function RequireAuth({ children }: { children: (user: User) => ReactNode 
   const session = useSession();
   const router = useRouter();
   const pathname = usePathname();
-  const [unavailable, setUnavailable] = useState(false);
+  const [problem, setProblem] = useState<"unavailable" | "rate-limited" | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -34,7 +37,7 @@ export function RequireAuth({ children }: { children: (user: User) => ReactNode 
       }
       let active = true;
       void refreshSession().then((outcome) => {
-        if (active) setUnavailable(outcome === "unavailable");
+        if (active) setProblem(outcome === "unavailable" || outcome === "rate-limited" ? outcome : null);
       });
       return () => {
         active = false;
@@ -48,8 +51,28 @@ export function RequireAuth({ children }: { children: (user: User) => ReactNode 
     return undefined;
   }, [session, router, pathname, attempt]);
 
+  useEffect(() => {
+    if (problem !== "rate-limited") return undefined;
+    const timer = setTimeout(() => {
+      setProblem(null);
+      setAttempt((n) => n + 1);
+    }, RATE_LIMIT_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [problem]);
+
   if (session.status === "authenticated") return <>{children(session.user)}</>;
-  if (unavailable) {
+  if (problem === "rate-limited") {
+    return (
+      <Centered>
+        <Spinner label="Waiting to restore your session" />
+        <p className="text-[17px]">Too many page loads in a short time</p>
+        <p className="max-w-md text-[14px] text-text-muted">
+          The API paused session checks from this computer for a moment. Retrying on its own in a few seconds.
+        </p>
+      </Centered>
+    );
+  }
+  if (problem === "unavailable") {
     return (
       <Centered>
         <Alert size={22} className="text-danger" />
@@ -58,7 +81,7 @@ export function RequireAuth({ children }: { children: (user: User) => ReactNode 
         <Button
           variant="ghost"
           onClick={() => {
-            setUnavailable(false);
+            setProblem(null);
             setAttempt((n) => n + 1);
           }}
         >

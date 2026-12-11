@@ -11,6 +11,7 @@ so the client IP is the caller's, not the proxy's.
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
+from typing import Literal
 
 from fastapi import HTTPException, Request, status
 from redis.exceptions import RedisError
@@ -31,13 +32,25 @@ async def _body_field(request: Request, field: str) -> str | None:
     return value.strip().lower() if isinstance(value, str) and value.strip() else None
 
 
+LimitKind = Literal["auth", "public", "session"]
+
+
 def rate_limit(
-    bucket: str, *, public: bool = False, per_body_field: str | None = None
+    bucket: str, *, kind: LimitKind = "auth", per_body_field: str | None = None
 ) -> Callable[..., Awaitable[None]]:
-    """Dependency limiting ``bucket`` to the auth (or public) limit per window."""
+    """Dependency limiting ``bucket`` per window.
+
+    ``auth`` (attempts: login, MFA, step-up, invitations) is strict; ``session`` is
+    the silent refresh that every page load makes, so it allows normal browsing;
+    ``public`` is the unauthenticated form.
+    """
 
     async def dependency(request: Request, settings: SettingsDep, redis: RedisDep) -> None:
-        limit = settings.public_rate_limit if public else settings.auth_rate_limit
+        limit = {
+            "auth": settings.auth_rate_limit,
+            "public": settings.public_rate_limit,
+            "session": settings.session_rate_limit,
+        }[kind]
         window = settings.auth_rate_window_seconds
         client = request.client.host if request.client else "unknown"
         keys = [f"rl:{bucket}:ip:{client}"]

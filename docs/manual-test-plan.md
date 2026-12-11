@@ -67,8 +67,11 @@ Expect: an MFA setup page with a QR code and the secret as text. Scan it, enter 
 Expect: an error and no sign-in. Signing in again with the right password asks for an
 authenticator code (MFA is now set up, so there is no QR this time).
 
-**T07 Wrong code.** At the code step, enter `000000`.
-Expect: an error. The correct current code works.
+**T07 Wrong code, then a reload.** At the code step, enter `000000`, then reload the
+page.
+Expect: an error for the wrong code; after the reload the code step is still there
+(it lasts about 5 minutes in that tab), and the correct current code works. Waiting
+more than 5 minutes, or opening the code page in a new tab, asks you to sign in again.
 
 **T08 Hospital C admin invitation.** In a second browser, open Hospital C's link
 from the accounts file. Try a weak password first (for example 12 times `a`, or one

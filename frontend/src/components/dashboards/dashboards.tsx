@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { AuditWhy } from "@/components/app/audit-chain";
 import { VerifyChain } from "@/components/app/audit-verify";
 import { formatBytes } from "@/components/app/outcome";
+import { RejoinHospital } from "@/components/app/rejoin-hospital";
 import { Panel, QueryView, StatusPill, Table, formatDate, formatNumber, shortId } from "@/components/app/ui";
 import { ComparisonPanel } from "@/components/dashboards/comparison";
 import { HospitalJourney, PlatformJourney } from "@/components/dashboards/journey";
@@ -206,7 +207,9 @@ function HospitalsAndInvites() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13.5px]">{shortHospitalName(h.name)}</span>
-                    <span className="text-[11.5px] text-text-dim">simulated partition</span>
+                    <span className="text-[11.5px] text-text-dim">
+                      {h.withdrawn ? "data unlearned · left out of new training runs" : h.rejoined_at ? "rejoined · in the next training run" : "simulated partition"}
+                    </span>
                   </span>
                   {invitations.isPending ? (
                     <span className="text-[12px] text-text-dim">…</span>
@@ -222,6 +225,7 @@ function HospitalsAndInvites() {
                       ) : null}
                     </span>
                   )}
+                  {h.withdrawn ? <RejoinHospital hospitalId={h.id} /> : null}
                 </motion.li>
               );
             })}

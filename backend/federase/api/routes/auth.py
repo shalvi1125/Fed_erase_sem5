@@ -204,7 +204,7 @@ def mfa_verify(
     return _session(response, issued)
 
 
-@router.post("/refresh", dependencies=[Depends(rate_limit("refresh"))])
+@router.post("/refresh", dependencies=[Depends(rate_limit("refresh", kind="session"))])
 def refresh_session(
     request: Request, response: Response, db: DbDep, settings: SettingsDep
 ) -> SessionResponse:

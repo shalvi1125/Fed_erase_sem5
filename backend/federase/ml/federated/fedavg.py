@@ -16,7 +16,11 @@ the policy flags low bandwidth.
 
 Clients may join late (``FedAvgSetup.join_rounds``). Normalisation constants are
 fixed when the federation starts, from the *founding* clients (join round 1), so
-a late joiner never influences preprocessing.
+a late joiner never influences preprocessing. A federation that lost every
+round-1 client (a retrain without its only founder) starts when its first
+remaining client joins: those clients found it, and the rounds before are idle
+(nobody trains and the global model is unchanged), exactly as the federation
+would have run without the removed clients.
 
 Contribution tracking hook: pass ``tracker`` (an :class:`UpdateTracker`) to
 :func:`run_fedavg`. ``on_client_update`` receives every :class:`ClientUpdate`
@@ -285,10 +289,16 @@ def compress_update(update: ClientUpdate, global_state: Mapping[str, Tensor]) ->
 def founding_normalization(
     clients: Sequence[SimulatedClient], join_rounds: Mapping[str, int]
 ) -> Normalization:
-    """Normalisation from the summed moments of the clients that join at round 1."""
-    founders = [c for c in clients if join_rounds.get(c.client_id, 1) == 1]
-    if not founders:
-        raise ValueError("no founding client (join round 1) to compute normalisation from")
+    """Normalisation from the summed moments of the founding clients.
+
+    The founders are the clients that join first: round 1 in every configured
+    federation. Once every round-1 client has been removed, the earliest remaining
+    joiners found the federation instead.
+    """
+    if not clients:
+        raise ValueError("no client to compute normalisation from")
+    first = min(join_rounds.get(c.client_id, 1) for c in clients)
+    founders = [c for c in clients if join_rounds.get(c.client_id, 1) == first]
     return ChannelMoments.combine(c.channel_moments() for c in founders).normalization()
 
 
@@ -324,6 +334,10 @@ class FedAvgSetup:
     def participants(self, round_index: int) -> tuple[SimulatedClient, ...]:
         """Clients that train in ``round_index``, in setup order."""
         return tuple(c for c in self.clients if self.join_round(c.client_id) <= round_index)
+
+    def active_rounds(self, start_round: int = 1) -> int:
+        """Rounds from ``start_round`` on in which at least one client trains."""
+        return sum(1 for t in range(start_round, self.rounds + 1) if self.participants(t))
 
     def without(self, client_id: str, *, renormalize: bool) -> "FedAvgSetup":
         """The same federation minus ``client_id`` (whose data is then never accessed).
@@ -364,6 +378,11 @@ def run_fedavg(
     (optionally) validated and checkpointed as ``round_NNN``; then
     ``tracker.on_round_end`` receives the round summary. With ``checkpoint_dir``,
     the starting weights are also saved, as ``round_{start_round - 1}``.
+
+    A round before any client has joined (possible only once every founding
+    client was removed) is idle: nothing trains, the global model is unchanged,
+    the tracker and ``on_round_start`` are not called, and its checkpoint (if any)
+    repeats the previous weights so round numbering stays aligned.
     """
     if not 1 <= start_round <= setup.rounds:
         raise ValueError(f"start_round must be in [1, {setup.rounds}]")
@@ -381,9 +400,7 @@ def run_fedavg(
     for round_index in range(start_round, setup.rounds + 1):
         started = time.perf_counter()
         participants = setup.participants(round_index)
-        if not participants:
-            raise ValueError(f"no client participates in round {round_index}")
-        if on_round_start is not None:
+        if participants and on_round_start is not None:
             on_round_start(round_index, tuple(c.client_id for c in participants))
         global_before = _cpu_state(model)
         updates: list[ClientUpdate] = []
@@ -403,7 +420,8 @@ def run_fedavg(
                 tracker.on_client_update(update)  # <- contribution-tracking hook
             updates.append(update)
         counts = [u.num_samples for u in updates]
-        model.load_state_dict(fedavg_aggregate([u.weights for u in updates], counts))
+        if updates:  # an idle round leaves the global model as it was
+            model.load_state_dict(fedavg_aggregate([u.weights for u in updates], counts))
         val_result = (
             evaluate(
                 model,
@@ -430,7 +448,7 @@ def run_fedavg(
                     "val_accuracy": None if val_result is None else val_result.accuracy,
                 },
             )
-        if tracker is not None:
+        if tracker is not None and updates:
             total = float(sum(counts))
             tracker.on_round_end(
                 RoundSummary(

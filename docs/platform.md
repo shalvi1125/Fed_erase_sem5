@@ -48,7 +48,9 @@ only to that client's hospital.
 ## Login, sessions, MFA, step-up
 
 1. `POST /auth/login {email, password}` returns one of three statuses:
-   - `mfa_required` with a 5-minute `mfa_token`;
+   - `mfa_required` with a 5-minute `mfa_token` (the web app keeps it in memory and
+     in the tab's sessionStorage, so a reload of the code page keeps the step; it is
+     useless without a fresh TOTP code and is removed once the code is accepted);
    - `mfa_enrollment_required`, for admin roles with no TOTP yet;
    - `authenticated`, only for auditors without MFA.
 2. Enrolment: `POST /auth/mfa/setup` returns the secret and an `otpauth://` URI, shown
@@ -77,8 +79,10 @@ only to that client's hospital.
    **approve** a deletion request.
 9. Rate limits (Redis, fixed window, per client IP and, for login and MFA, per account
    via a hashed body field):
-   - login, MFA, refresh, step-up and invitation acceptance: `FEDERASE_AUTH_RATE_LIMIT`
+   - login, MFA, step-up and invitation acceptance: `FEDERASE_AUTH_RATE_LIMIT`
      per `FEDERASE_AUTH_RATE_WINDOW_SECONDS`;
+   - session refresh (one per page load or new tab): `FEDERASE_SESSION_RATE_LIMIT`
+     per the same window, so normal browsing is never mistaken for an attack;
    - the public form: `FEDERASE_PUBLIC_RATE_LIMIT`.
 
    If Redis is down these endpoints fail closed (503). Behind a proxy, run uvicorn

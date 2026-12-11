@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { RejoinHospital } from "@/components/app/rejoin-hospital";
 import { Panel, QueryView, StatusPill } from "@/components/app/ui";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Alert, ArrowRight, Cube, Hospital, Images, Network, Sigma } from "@/components/ui/icons";
@@ -56,6 +57,30 @@ function Facts({ config }: { config: Schemas["TrainingConfigOut"] }) {
  * Platform admin: queue a federated training run on one of the configs the API
  * accepts, then follow it on its progress page. Only one training job at a time.
  */
+/** Who the next run trains on: hospitals whose data was unlearned are left out until they rejoin. */
+function Participants() {
+  const hospitals = useQuery({ queryKey: ["hospitals"], queryFn: () => call((headers) => api.GET("/hospitals", { headers })) });
+  if (!hospitals.data) return null;
+  const left = hospitals.data.filter((h) => h.withdrawn);
+  const taking = hospitals.data.filter((h) => !h.withdrawn);
+  return (
+    <div className="space-y-2 rounded-xl border border-line bg-ink-900/40 p-3" data-participants>
+      <p className="flex flex-wrap items-center gap-2 text-[13px]">
+        <Hospital size={14} /> <span className="text-text-muted">Trains on:</span>
+        <span className="text-text">{taking.map((h) => h.name.replace(/ \(.*\)$/, "")).join(", ") || "no hospital"}</span>
+      </p>
+      {left.map((h) => (
+        <div key={h.id} className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+          <span className="text-text-muted">
+            <span className="text-text">{h.name.replace(/ \(.*\)$/, "")}</span> is left out: its data was unlearned.
+          </span>
+          <RejoinHospital hospitalId={h.id} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function StartTraining({ title = "Train the global model" }: { title?: string }) {
   const router = useRouter();
   const client = useQueryClient();
@@ -132,6 +157,7 @@ export function StartTraining({ title = "Train the global model" }: { title?: st
                 <p className="text-[14px] text-text">{config.name}</p>
               )}
               <Facts config={config} />
+              <Participants />
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Button type="submit" disabled={start.isPending || jobs.isPending}>
                   <Cube size={15} /> {start.isPending ? "Starting…" : "Start federated training"}

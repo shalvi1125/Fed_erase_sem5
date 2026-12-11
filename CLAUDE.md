@@ -176,8 +176,10 @@ stack and the `E2E_*` accounts, see `frontend/e2e/README.md`).
   data and `derive_seed(seed, "fedavg", client_id, round)` (tested), so one client's
   contribution can be replayed or dropped. Clients are stateless between rounds.
 - Normalisation is fixed at federation start from the founding clients (join round
-  1); late joiners never influence it. Unlearning baselines return NEW models and
-  only read original artefacts (tested).
+  1); late joiners never influence it. Without every round-1 client (a retrain
+  without the only founder) the earliest remaining joiners found it and the rounds
+  before are idle: nothing trains, the model is unchanged (tested). Unlearning
+  baselines return NEW models and only read original artefacts (tested).
 - Clients never pool raw data: normalisation comes from summed per-client
   `ChannelMoments`. Partitions are recorded as official train-split indices (hashes
   and histograms only in `partition.json`).

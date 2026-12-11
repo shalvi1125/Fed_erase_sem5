@@ -24,9 +24,10 @@ from federase.core.config import (
 )
 from federase.db.audit import append_audit
 from federase.db.contributions import DbContributionRepository
-from federase.db.models import DeletionRequest, Hospital, Job, ModelVersionRow
+from federase.db.models import Hospital, Job, ModelVersionRow
 from federase.db.session import SessionFactory, transaction
 from federase.jobs.events import DbEventEmitter
+from federase.jobs.membership import withdrawn_hospitals
 from federase.ml.experiment import Federation, TrainingData, recorded_run
 from federase.ml.federated.fedavg import ClientUpdate, RoundSummary
 from federase.ml.training.checkpoint import load_checkpoint
@@ -214,14 +215,10 @@ def run_training_job(
         if job is None:
             raise ValueError(f"job {job_id} not found")
         params = dict(job.params)
-        hospitals = {row.slug: row.id for row in session.scalars(select(Hospital))}
-        excluded = sorted(
-            session.scalars(
-                select(Hospital.slug)
-                .join(DeletionRequest, DeletionRequest.hospital_id == Hospital.id)
-                .where(DeletionRequest.status == "completed")
-            ).all()
-        )
+        rows = list(session.scalars(select(Hospital)))
+        hospitals = {row.slug: row.id for row in rows}
+        withdrawn = withdrawn_hospitals(session)
+        excluded = sorted(row.slug for row in rows if row.id in withdrawn)
     path, config = load_training_config(settings, str(params["config"]))
     if config.federation is None:  # unreachable: checked by load_training_config
         raise ValueError("config has no federation section")

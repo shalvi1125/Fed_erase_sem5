@@ -66,6 +66,7 @@ PROBES = [
     _p("GET", "/hospitals", 200),
     _p("GET", "/hospitals/{hospital_id}", 404),
     _p("GET", "/hospitals/{hospital_id}/contributions", 404),
+    _p("POST", "/hospitals/{hospital_id}/rejoin", 403),
     _p("GET", "/models/versions", 200),
     _p("GET", "/models/active", 200),
     _p("GET", "/jobs/training/configs", 403),
@@ -84,6 +85,7 @@ PROBES = [
     _p("POST", "/deletion-requests/{request_id}/submit", *DENIED),
     _p("POST", "/deletion-requests/{request_id}/approve", 403, body={"note": "x"}),
     _p("POST", "/deletion-requests/{request_id}/reject", 403, body={"note": "x"}),
+    _p("POST", "/deletion-requests/{request_id}/retry", 403),
     _p("GET", "/audit", 200),
     _p("GET", "/audit/verify", 403),
 ]

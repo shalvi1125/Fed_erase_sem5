@@ -1,6 +1,7 @@
 """FedAvg: weighting on hand-computed values, the tracker hook, join rounds, determinism,
 client isolation."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,40 @@ def test_late_joiner_trains_only_from_its_join_round() -> None:
     by_round = {r: [u.client_id for u in recorder.updates if u.round_index == r] for r in (1, 2, 3)}
     assert by_round == {1: list(ALL[:2]), 2: list(ALL[:2]), 3: list(ALL)}
     assert recorder.summaries[0].weights == {"hospital_a": 0.5, "hospital_b": 0.5}
+
+
+def test_rounds_before_anyone_joins_are_idle(tmp_path: Path) -> None:
+    """Without its only founder, nothing trains until the first remaining client joins."""
+    setup = make_setup(("hospital_a", "hospital_c"), rounds=3, join_rounds={"hospital_c": 2})
+    remaining = setup.without("hospital_a", renormalize=False)
+    recorder = Recorder()
+    starts: list[tuple[int, tuple[str, ...]]] = []
+    model = tiny_model()
+    results = run_fedavg(
+        model,
+        remaining,
+        tracker=recorder,
+        checkpoint_dir=tmp_path,
+        on_round_start=lambda r, ids: starts.append((r, ids)),
+    )
+
+    assert remaining.active_rounds() == 2
+    assert starts == [(2, ("hospital_c",)), (3, ("hospital_c",))]
+    assert [u.round_index for u in recorder.updates] == [2, 3]
+    assert [s.round_index for s in recorder.summaries] == [2, 3]
+    assert [(r.round_index, r.clients == ()) for r in results] == [
+        (1, True),
+        (2, False),
+        (3, False),
+    ]
+    # Round 1 left w_0 as it was; its checkpoint repeats it, so numbering stays aligned.
+    initial = tiny_model().state_dict()
+    assert states_equal(load_checkpoint(tmp_path / "round_001.json").state_dict, initial)
+    assert states_equal(recorder.summaries[0].global_before, initial)
+    # The idle round is a true no-op: the same as hospital_c starting alone at round 2.
+    alone = tiny_model()
+    run_fedavg(alone, replace(remaining, join_rounds={}), start_round=2)
+    assert states_equal(model.state_dict(), alone.state_dict())
 
 
 def test_client_update_depends_only_on_its_own_data() -> None:

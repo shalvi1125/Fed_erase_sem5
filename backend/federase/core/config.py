@@ -227,6 +227,11 @@ class Settings(CoreSettings):
     auth_rate_limit: int = Field(default=10, ge=1, description="Attempts per window.")
     auth_rate_window_seconds: int = Field(default=300, ge=1)
     public_rate_limit: int = Field(default=5, ge=1, description="Requests per hour per IP.")
+    session_rate_limit: int = Field(
+        default=120,
+        ge=1,
+        description="Session refreshes per auth window per IP (every page load refreshes once).",
+    )
     job_runner_enabled: bool = Field(
         default=True, description="Run queued jobs in a background thread of the API process."
     )

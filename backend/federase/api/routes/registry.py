@@ -2,14 +2,15 @@
 
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from federase.api.deps.auth import CurrentUser, Principal, not_found
+from federase.api.deps.auth import CurrentUser, PlatformAdmin, Principal, StepUp, not_found
 from federase.api.deps.db import DbDep
 from federase.api.schemas.platform import ContributionOut, HospitalOut, ModelVersionOut
-from federase.db.models import ContributionRow, Hospital, Job, ModelVersionRow
+from federase.db.models import ContributionRow, Hospital, Job, ModelVersionRow, User
+from federase.jobs.membership import MembershipError, rejoin, withdrawn_hospitals
 
 __all__ = ["hospitals_router", "models_router"]
 
@@ -23,7 +24,12 @@ def list_hospitals(principal: CurrentUser, db: DbDep) -> list[HospitalOut]:
     query = select(Hospital).order_by(Hospital.slug)
     if principal.tenant is not None:
         query = query.where(Hospital.id == principal.tenant)
-    return [HospitalOut.model_validate(row) for row in db.scalars(query)]
+    withdrawn = withdrawn_hospitals(db)
+    return [_hospital_out(row, withdrawn) for row in db.scalars(query)]
+
+
+def _hospital_out(row: Hospital, withdrawn: set[uuid.UUID]) -> HospitalOut:
+    return HospitalOut.model_validate(row).model_copy(update={"withdrawn": row.id in withdrawn})
 
 
 @hospitals_router.get("/{hospital_id}")
@@ -32,7 +38,28 @@ def get_hospital(hospital_id: uuid.UUID, principal: CurrentUser, db: DbDep) -> H
     row = db.get(Hospital, hospital_id)
     if row is None or not principal.owns(row.id):
         raise not_found("hospital")
-    return HospitalOut.model_validate(row)
+    return _hospital_out(row, withdrawn_hospitals(db))
+
+
+@hospitals_router.post("/{hospital_id}/rejoin")
+def rejoin_hospital(
+    hospital_id: uuid.UUID, admin: PlatformAdmin, step: StepUp, db: DbDep
+) -> HospitalOut:
+    """Let a hospital whose data was unlearned take part in the next training run again.
+
+    A platform admin, with step-up. The completed deletion stays in the record; the
+    current model is unchanged until a new training run.
+    """
+    actor = db.get(User, admin.user_id)
+    if actor is None:  # unreachable: get_principal loaded it
+        raise not_found("user")
+    try:
+        row = rejoin(db, actor, hospital_id)
+    except MembershipError as exc:
+        db.rollback()
+        raise HTTPException(exc.status_code, exc.message) from exc
+    db.commit()
+    return _hospital_out(row, withdrawn_hospitals(db))
 
 
 @hospitals_router.get("/{hospital_id}/contributions")

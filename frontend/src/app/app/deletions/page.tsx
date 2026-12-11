@@ -8,6 +8,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { describeCost, points, readOutcome } from "@/components/app/outcome";
+import { RetryRun } from "@/components/app/retry-run";
 import { PageHeader, Panel, QueryView, StatusPill, Table, formatDate, formatNumber, percent, shortId } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
 import { TextArea, TextField } from "@/components/ui/field";
@@ -15,6 +16,7 @@ import { Alert, Shield } from "@/components/ui/icons";
 import { api, call, type Schemas } from "@/lib/api/client";
 import { describeError } from "@/lib/api/errors";
 import { useSession } from "@/lib/hooks";
+import { isRetryable } from "@/lib/journey";
 import { canDecideDeletion, canRequestDeletion } from "@/lib/roles";
 
 type Deletion = Schemas["DeletionOut"];
@@ -219,6 +221,16 @@ function DeletionCard({ request, role, hospital }: { request: Deletion; role: st
             </Button>
           </div>
           <InlineError error={decide.error} />
+        </div>
+      ) : null}
+
+      {isRetryable(request) ? (
+        <div className="mt-4 space-y-3" data-retryable>
+          <p className="text-[13px] text-text-muted">
+            The run stopped before it could make a new model, so nothing changed. The approval still stands.{" "}
+            {canDecideDeletion(role) ? "Run it again on the same model; it asks for your password and code." : "A platform admin can run it again; you don't need to ask again."}
+          </p>
+          {canDecideDeletion(role) ? <RetryRun requestId={request.id} /> : null}
         </div>
       ) : null}
 

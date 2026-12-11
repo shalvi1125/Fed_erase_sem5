@@ -112,7 +112,9 @@ def retrain_without(
 
     The target client object is removed from the setup before training starts,
     so its data is never accessed. Normalisation is recomputed from the
-    remaining founding clients (unchanged when the target joined late).
+    remaining founding clients (unchanged when the target joined late). If the
+    target was the only founder, the earliest remaining joiners found the
+    retrain and the rounds before they join are idle, as they would have been.
     ``on_round_start(round, participants)`` reports progress (it changes nothing).
     """
     started = time.perf_counter()
@@ -127,7 +129,7 @@ def retrain_without(
         normalization=remaining.normalization,
         cost=UnlearningCost(
             wall_seconds=time.perf_counter() - started,
-            rounds=remaining.rounds,
+            rounds=remaining.active_rounds(),
             bytes_communicated=communication_bytes(remaining, 1, per_model),
             storage_bytes=checkpoint_bytes(initial_checkpoint),
         ),

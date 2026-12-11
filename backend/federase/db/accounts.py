@@ -149,13 +149,24 @@ def create_invitation(
     if session.scalar(select(User.id).where(User.email == address)) is not None:
         raise AccountError("an account with this email already exists")
     now = utc_now()
-    pending = session.scalar(
-        select(Invitation.id).where(
+    # A lost or forgotten link: the new invitation replaces it, and the old link stops working.
+    for old in session.scalars(
+        select(Invitation).where(
             Invitation.email == address, Invitation.used_at.is_(None), Invitation.expires_at > now
         )
-    )
-    if pending is not None:
-        raise AccountError("an open invitation for this email already exists")
+    ):
+        old.expires_at = now
+        append_audit(
+            session,
+            "invitation.replaced",
+            actor_id=created_by.id,
+            actor_role=created_by.role,
+            tenant_id=old.hospital_id,
+            target_type="invitation",
+            target_id=old.id,
+            payload={"role": old.role},
+        )
+    session.flush()
     token = new_opaque_token()
     invitation = Invitation(
         token_hash=token_digest(token),
